@@ -47,6 +47,52 @@ impl Colors {
         }
     }
 }
+struct DraggedFiles(std::cell::OnceCell<FileDragPaths>);
+struct DragPreview(String);
+
+impl Render for DragPreview {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = Colors::new(Theme::global(cx).is_dark());
+        line()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .shadow_md()
+            .bg(c.pick)
+            .text_color(c.ink)
+            .child(self.0.clone())
+    }
+}
+
+fn drop_target(
+    element: Stateful<Div>,
+    path: PathBuf,
+    c: Colors,
+    cx: &mut Context<Browser>,
+) -> Stateful<Div> {
+    let incoming = path.clone();
+    element
+        .drag_over::<DraggedFiles>(move |s, _, _, _| s.bg(c.pick).text_color(c.ink))
+        .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(c.pick).text_color(c.ink))
+        .on_drop(cx.listener(move |this, files: &DraggedFiles, w, cx| {
+            cx.stop_propagation();
+            let Some(files) = files.0.get() else {
+                return;
+            };
+            let paths = files.entries().iter().map(|(p, _)| p.clone()).collect();
+            let copy = if cfg!(windows) {
+                w.modifiers().control
+            } else {
+                w.modifiers().alt
+            };
+            this.transfer(paths, path.clone(), !copy, cx);
+        }))
+        .on_drop(cx.listener(move |this, files: &ExternalPaths, _, cx| {
+            cx.stop_propagation();
+            this.transfer(files.paths().to_vec(), incoming.clone(), false, cx);
+        }))
+}
+
 fn line() -> Div {
     div().flex().items_center()
 }
@@ -96,6 +142,10 @@ impl Browser {
         let entry = tab.row(i);
         let path = entry.path.clone();
         let selected = tab.selected.contains(&path);
+        let weak = cx.weak_entity();
+        let directory = entry.directory;
+        let origin = path.clone();
+        let label = entry.name.clone();
         let name = cell(Column::Name)
             .gap(px(10.))
             .text_color(c.fg)
@@ -130,6 +180,30 @@ impl Browser {
             .unwrap_or("—".into());
         line()
             .id(("row", i))
+            .when(directory, |row| drop_target(row, path.clone(), c, cx))
+            .on_drag(DraggedFiles(Default::default()), move |drag, _, _, cx| {
+                let files = weak
+                    .read_with(cx, |this, _| {
+                        if this.tab().selected.contains(&origin) {
+                            this.selected_files()
+                        } else {
+                            vec![(origin.clone(), directory)]
+                        }
+                    })
+                    .unwrap_or_default();
+                let count = files.len();
+                let _ = drag.0.set(FileDragPaths::new(files));
+                cx.new(|_| {
+                    DragPreview(if count > 1 {
+                        format!("{count} items")
+                    } else {
+                        label.clone()
+                    })
+                })
+            })
+            .external_drag_payload(|drag: &DraggedFiles, _, _| {
+                drag.0.get().cloned().map(ExternalDragPayload::Files)
+            })
             .w_full()
             .h(px(36.))
             .border_b_1()
@@ -204,6 +278,7 @@ impl Browser {
             rail = rail.child(
                 line()
                     .id(("location", i))
+                    .map(|s| drop_target(s, path.clone(), c, cx))
                     .rounded_md()
                     .gap(px(9.))
                     .h(px(33.))
@@ -290,6 +365,7 @@ impl Browser {
                 .child(
                     line()
                         .id(("crumb", i))
+                        .map(|s| drop_target(s, path.clone(), c, cx))
                         .h(px(24.))
                         .min_w_0()
                         .rounded_sm()
@@ -366,6 +442,7 @@ impl Browser {
             tabs = tabs.child(
                 line()
                     .id(("tab", i))
+                    .map(|s| drop_target(s, path.clone(), c, cx))
                     .gap_2()
                     .px_2()
                     .h(px(31.))
@@ -541,6 +618,7 @@ impl Render for Browser {
         };
         let details = div()
             .id("details")
+            .map(|s| drop_target(s, tab.path.clone(), c, cx))
             .track_focus(&self.focus)
             .key_context("FileList")
             .on_action(cx.listener(|this, _: &CutItems, _w, cx| this.copy_items(true, cx)))
