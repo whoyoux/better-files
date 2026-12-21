@@ -142,14 +142,41 @@ impl Browser {
         let tab = self.tab();
         let entry = tab.row(i);
         let path = entry.path.clone();
-        let selected = tab.selected.contains(&path);
+        let selected = self.is_marked(i, tab.selected.contains(&path));
         let single = !selected || tab.selected.len() == 1;
         let focus = self.focus.clone();
         let weak = cx.weak_entity();
         let directory = entry.directory;
         let origin = path.clone();
         let label = entry.name.clone();
-        let name = cell(Column::Name)
+        let name = line()
+            .id(("drag", i))
+            .min_w_0()
+            .max_w_full()
+            .on_drag(DraggedFiles(Default::default()), move |drag, _, _, cx| {
+                let files = weak
+                    .update(cx, |this, _| {
+                        this.marquee = None;
+                        if this.tab().selected.contains(&origin) {
+                            this.selected_files()
+                        } else {
+                            vec![(origin.clone(), directory)]
+                        }
+                    })
+                    .unwrap_or_default();
+                let count = files.len();
+                let _ = drag.0.set(FileDragPaths::new(files));
+                cx.new(|_| {
+                    DragPreview(if count > 1 {
+                        format!("{count} items")
+                    } else {
+                        label.clone()
+                    })
+                })
+            })
+            .external_drag_payload(|drag: &DraggedFiles, _, _| {
+                drag.0.get().cloned().map(ExternalDragPayload::Files)
+            })
             .gap(px(10.))
             .text_color(c.fg)
             .when(entry.hidden, |s| s.text_color(c.low))
@@ -184,31 +211,8 @@ impl Browser {
         line()
             .id(("row", i))
             .when(directory, |row| drop_target(row, path.clone(), c, cx))
-            .on_drag(DraggedFiles(Default::default()), move |drag, _, _, cx| {
-                let files = weak
-                    .read_with(cx, |this, _| {
-                        if this.tab().selected.contains(&origin) {
-                            this.selected_files()
-                        } else {
-                            vec![(origin.clone(), directory)]
-                        }
-                    })
-                    .unwrap_or_default();
-                let count = files.len();
-                let _ = drag.0.set(FileDragPaths::new(files));
-                cx.new(|_| {
-                    DragPreview(if count > 1 {
-                        format!("{count} items")
-                    } else {
-                        label.clone()
-                    })
-                })
-            })
-            .external_drag_payload(|drag: &DraggedFiles, _, _| {
-                drag.0.get().cloned().map(ExternalDragPayload::Files)
-            })
             .w_full()
-            .h(px(36.))
+            .h(px(marquee::ROW_HEIGHT))
             .border_b_1()
             .border_color(c.rule)
             .text_color(c.low)
@@ -220,11 +224,15 @@ impl Browser {
             )
             .when(selected, |s| s.bg(c.pick))
             .when(!selected, |s| s.hover(move |s| s.bg(c.hover)))
-            .child(name)
+            .child(cell(Column::Name).child(name))
             .child(cell(Column::Modified).child(date))
             .child(cell(Column::Kind).child(div().truncate().child(entry.kind.clone())))
             .child(cell(Column::Size).child(entry.size.map(files::bytes).unwrap_or("—".into())))
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
+                if this.marquee.as_ref().is_some_and(|m| m.active) {
+                    return;
+                }
+                this.marquee = None;
                 this.focus.focus(w, cx);
                 cx.stop_propagation();
                 let m = event.modifiers();
@@ -580,7 +588,8 @@ impl Browser {
     }
 }
 impl Render for Browser {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let rectangle = self.preview_marquee(window);
         if self
             .cut
             .as_ref()
@@ -666,6 +675,16 @@ impl Render for Browser {
             .size_full()
             .into_any_element()
         };
+        let content = div()
+            .flex()
+            .flex_col()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::start_marquee))
+            .child(content)
+            .child(Self::marquee_overlay(rectangle, c.ink, cx));
         let list_focus = self.focus.clone();
         let details = div()
             .id("details")
@@ -704,6 +723,9 @@ impl Render for Browser {
                 cx.notify();
             }))
             .on_click(cx.listener(|this, _, w, cx| {
+                if this.marquee.as_ref().is_some_and(|m| m.active) {
+                    return;
+                }
                 this.focus.focus(w, cx);
                 this.current().select([]);
                 cx.notify();
@@ -735,6 +757,7 @@ impl Render for Browser {
                     .menu("Select All", Box::new(SelectItems))
                     .menu("Refresh", Box::new(Reload))
             });
+        let marked = self.marked_count();
         let status = self
             .message
             .clone()
@@ -748,15 +771,16 @@ impl Render for Browser {
                     } else {
                         ""
                     },
-                    if tab.selected.is_empty() {
+                    if marked == 0 {
                         String::new()
                     } else {
-                        format!("   ·   {} selected", tab.selected.len())
+                        format!("   ·   {marked} selected")
                     }
                 )
             });
         div()
             .key_context("Browser")
+            .on_mouse_move(cx.listener(Self::move_marquee))
             .size_full()
             .flex()
             .flex_col()
@@ -795,6 +819,11 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab(this.active, w, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
                 if event.keystroke.key == "escape" {
+                    if let Some(drag) = this.marquee.as_mut() {
+                        drag.cancelled = true;
+                        cx.notify();
+                        return;
+                    }
                     if this.cut.take().is_some() && !this.busy {
                         this.message = None;
                     }

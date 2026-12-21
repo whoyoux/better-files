@@ -19,7 +19,8 @@ Browse local folders, open files in their default apps, filter the current direc
 
 Right-click an item to open it, choose an application, reveal it in Finder or Explorer, copy, cut, rename or move it to the system Trash. Right-click empty space to create a folder or file, paste, or refresh. Command-click on Mac or Control-click on Windows toggles items. Shift-click or Shift+Arrow selects a range.
 
-- Drag onto a folder, tab, sidebar location or breadcrumb to move. Hold Option on Mac or Ctrl on Windows to copy. Incoming files from other apps are copied. macOS also supports dragging files out of the window.
+- Drag from empty space or the blank part of a row to select a range. Hold Command on Mac or Ctrl on Windows to add to the selection. Move to the top or bottom edge to scroll. Escape cancels the gesture.
+- Drag a name or icon onto a folder, tab, sidebar location or breadcrumb to move. Hold Option on Mac or Ctrl on Windows to copy. Incoming files from other apps are copied. macOS also supports dragging files out of the window.
 - Cut applies within Better Files while the clipboard remains unchanged. Press Escape to cancel a cut. Across volumes, copy first and verify the result before trashing the originals.
 - Existing files are never replaced. A same-folder copy gets a new name. Cancel stops a transfer between files. Completed items remain in place.
 - File operations refresh affected tabs. Refresh manually after external changes. Recursive search and live watching are still planned.
@@ -75,6 +76,6 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-See the [initial scan measurements](docs/performance.md). Distribution targets [GitHub Releases](https://github.com/whoyoux/better-files/releases). CI artifacts are development builds. Windows installers are unsigned.
+See the [initial scan measurements](docs/performance.md). Pushing a stable version tag runs the [release workflow](docs/releases.md) on GitHub Actions. Windows installers are unsigned.
 
 [MIT](LICENSE) · [Lucide notices](assets/LICENSE-LUCIDE) · Application and package ID `dev.whxx.betterfiles`

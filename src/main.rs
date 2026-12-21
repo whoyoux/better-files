@@ -2,6 +2,7 @@
 mod clipboard;
 mod commands;
 mod files;
+mod marquee;
 mod rename;
 mod settings;
 mod system;
@@ -54,6 +55,7 @@ struct Browser {
     serial: u64,
     hidden: bool,
     focus: FocusHandle,
+    marquee: Option<marquee::Marquee>,
     address: Entity<InputState>,
     filter: Entity<InputState>,
     editing: bool,
@@ -169,6 +171,7 @@ impl Browser {
             serial: 0,
             hidden,
             focus,
+            marquee: None,
             address,
             filter,
             editing: false,
@@ -258,6 +261,9 @@ impl Browser {
         self.reload_page(self.active, cx);
     }
     fn reload_page(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.active == index {
+            self.marquee = None;
+        }
         self.serial += 1;
         let serial = self.serial;
         let page = &mut self.tabs[index];
@@ -322,6 +328,7 @@ impl Browser {
         }
     }
     fn reset_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.marquee = None;
         self.naming = None;
         self.editing = false;
         self.focus.focus(window, cx);
