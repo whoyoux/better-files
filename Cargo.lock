@@ -664,6 +664,7 @@ dependencies = [
  "chrono",
  "directories",
  "gpui-kit",
+ "libc",
  "open",
  "ring",
  "semver",
@@ -671,6 +672,7 @@ dependencies = [
  "tempfile",
  "ureq",
  "velopack",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

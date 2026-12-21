@@ -223,7 +223,11 @@ impl Browser {
             .border_b_1()
             .border_color(c.line)
             .child(folder())
-            .child("New folder")
+            .child(if matches!(self.naming, Some(NameAction::Rename(_))) {
+                "Rename"
+            } else {
+                "New folder"
+            })
             .child(div().flex_1().child(Input::new(&self.name)))
             .child(
                 line()
@@ -234,7 +238,11 @@ impl Browser {
                     .h(px(30.))
                     .bg(c.ink)
                     .text_color(c.bg)
-                    .child("Create")
+                    .child(if matches!(self.naming, Some(NameAction::Rename(_))) {
+                        "Rename"
+                    } else {
+                        "Create"
+                    })
                     .on_click(cx.listener(|this, _, w, cx| this.submit_name(w, cx))),
             )
             .child(
@@ -403,8 +411,9 @@ impl Browser {
             )
             .child(div().flex_1())
             .child(
-                tool("New folder", assets::IconName::FolderPlus, c)
-                    .on_click(cx.listener(|this, _, w, cx| this.begin_name(w, cx))),
+                tool("New folder", assets::IconName::FolderPlus, c).on_click(
+                    cx.listener(|this, _, w, cx| this.begin_name(NameAction::Folder, w, cx)),
+                ),
             )
             .child(
                 tool("Copy path", I::Copy, c).on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
@@ -521,6 +530,7 @@ impl Render for Browser {
             .id("details")
             .track_focus(&self.focus)
             .key_context("FileList")
+            .on_action(cx.listener(|this, _: &RenameItem, w, cx| this.rename_selected(w, cx)))
             .on_action(cx.listener(|this, _: &SelectItems, _, cx| {
                 this.current().select_all();
                 cx.notify();
@@ -572,10 +582,14 @@ impl Render for Browser {
                     cx.quit();
                 }
             }))
-            .on_action(cx.listener(|this, _: &NewFolder, w, cx| this.begin_name(w, cx)))
+            .on_action(
+                cx.listener(|this, _: &NewFolder, w, cx| {
+                    this.begin_name(NameAction::Folder, w, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &Address, w, cx| this.edit(w, cx)))
             .on_action(cx.listener(|this, _: &Filter, w, cx| {
-                if this.naming {
+                if this.naming.is_some() {
                     return;
                 }
                 this.filter.update(cx, |input, cx| {
@@ -594,7 +608,7 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab(this.active, w, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
                 if event.keystroke.key == "escape" {
-                    if this.naming {
+                    if this.naming.is_some() {
                         this.message = None;
                         this.reset_view(w, cx);
                         return;
@@ -621,7 +635,7 @@ impl Render for Browser {
                 }
             }))
             .child(self.tab_bar(c, dark, cx))
-            .child(if self.naming {
+            .child(if self.naming.is_some() {
                 self.name_bar(c, cx).into_any_element()
             } else {
                 self.toolbar(c, cx).into_any_element()
@@ -653,7 +667,7 @@ impl Render for Browser {
                                 .child(if self.restarting {
                                     "Restarting…"
                                 } else if self.busy
-                                    || self.naming
+                                    || self.naming.is_some()
                                     || self.editing
                                     || self.tabs.iter().any(|t| t.tab.loading)
                                 {

@@ -1,15 +1,40 @@
 use super::*;
 use std::path::Path;
 
+pub(super) enum NameAction {
+    Folder,
+    Rename(PathBuf),
+}
+
 impl Browser {
-    pub(super) fn begin_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn rename_selected(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.tab().selected.len() == 1
+            && let Some(path) = self.tab().selected.first()
+        {
+            self.begin_name(NameAction::Rename(path.clone()), w, cx);
+        }
+    }
+    pub(super) fn begin_name(
+        &mut self,
+        action: NameAction,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy || self.restarting {
             return;
         }
         self.message = None;
-        self.naming = true;
+        let value = match &action {
+            NameAction::Folder => "New folder".into(),
+            NameAction::Rename(source) => source
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        };
+        self.naming = Some(action);
         self.name.update(cx, |input, cx| {
-            input.set_value("New folder", w, cx);
+            input.set_value(value, w, cx);
             input.focus(w, cx);
             input.select_all(w, cx);
         });
@@ -17,7 +42,7 @@ impl Browser {
     }
 
     pub(super) fn submit_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.naming {
+        if self.naming.is_none() || self.busy {
             return;
         }
         let name = self.name.read(cx).value().to_string();
@@ -33,13 +58,22 @@ impl Browser {
         }
         let folder = self.tab().path.clone();
         let target = folder.join(name);
-        self.naming = false;
+        let action = self.naming.take().unwrap();
         self.focus.focus(w, cx);
         self.run_job(
-            "Creating folder…",
+            match action {
+                NameAction::Folder => "Creating folder…",
+                NameAction::Rename(_) => "Renaming…",
+            },
             vec![folder],
             move || {
-                std::fs::create_dir(&target)?;
+                match action {
+                    NameAction::Folder => std::fs::create_dir(&target)?,
+                    NameAction::Rename(source) if source != target => {
+                        rename::rename(&source, &target)?
+                    }
+                    NameAction::Rename(_) => {}
+                }
                 Ok(vec![target])
             },
             cx,

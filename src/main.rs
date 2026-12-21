@@ -1,7 +1,9 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod commands;
 mod files;
+mod rename;
 mod settings;
+use commands::NameAction;
 mod update;
 mod view;
 
@@ -53,7 +55,7 @@ struct Browser {
     filter: Entity<InputState>,
     editing: bool,
     name: Entity<InputState>,
-    naming: bool,
+    naming: Option<NameAction>,
     message: Option<String>,
     busy: bool,
     locations: Vec<(String, PathBuf)>,
@@ -166,7 +168,7 @@ impl Browser {
             filter,
             editing: false,
             name,
-            naming: false,
+            naming: None,
             message: None,
             busy: false,
             locations,
@@ -205,7 +207,10 @@ impl Browser {
         browser
     }
     fn restart(&mut self, cx: &mut Context<Self>) {
-        if self.busy || self.naming || self.editing || self.tabs.iter().any(|page| page.tab.loading)
+        if self.busy
+            || self.naming.is_some()
+            || self.editing
+            || self.tabs.iter().any(|page| page.tab.loading)
         {
             return;
         }
@@ -310,7 +315,7 @@ impl Browser {
         }
     }
     fn reset_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.naming = false;
+        self.naming = None;
         self.editing = false;
         self.focus.focus(window, cx);
         let query = self.tab().query.clone();
@@ -388,7 +393,7 @@ impl Browser {
         self.reset_view(window, cx);
     }
     fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.naming = false;
+        self.naming = None;
         self.editing = true;
         let path = self.tab().path.to_string_lossy().to_string();
         self.address.update(cx, |input, cx| {
