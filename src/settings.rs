@@ -38,6 +38,12 @@ pub fn bind(cx: &mut App) {
                 windows
             };
             let key = config.get(name).map_or(default, String::as_str);
+            // GPUI turns shifted punctuation into the resulting character.
+            let key = match key {
+                "cmd-shift-." => "cmd->",
+                "ctrl-shift-." => "ctrl->",
+                other => other,
+            };
             let load = |s| KeyBinding::load(s, action.boxed_clone(), None, false, None, cx);
             if let Ok(binding) = load(key).or_else(|_| load(default)) {
                 cx.bind_keys([binding]);
@@ -47,12 +53,7 @@ pub fn bind(cx: &mut App) {
     bind("filter", "cmd-f", "ctrl-f", Box::new(Filter));
     bind("new_tab", "cmd-t", "ctrl-t", Box::new(NewTab));
     bind("close_tab", "cmd-w", "ctrl-w", Box::new(CloseTab));
-    bind(
-        "hidden",
-        "cmd-shift-.",
-        "ctrl-shift-.",
-        Box::new(ToggleHidden),
-    );
+    bind("hidden", "cmd->", "ctrl->", Box::new(ToggleHidden));
     bind(
         "copy_path",
         "cmd-shift-c",
