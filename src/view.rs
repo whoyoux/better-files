@@ -309,6 +309,8 @@ impl Browser {
                 .child(text)
         };
         let mut rail = div()
+            .id("sidebar")
+            .overflow_y_scroll()
             .w(px(182.))
             .h_full()
             .flex_shrink_0()
@@ -317,11 +319,11 @@ impl Browser {
             .border_color(c.line)
             .p(px(8.))
             .child(title("FAVORITES"));
-        for (i, (label, path)) in self.locations.iter().enumerate() {
-            if i == 5 {
+        for (i, (label, path)) in self.favorites.iter().chain(&self.locations).enumerate() {
+            if i == self.favorites.len() {
                 rail = rail
                     .child(div().mt_4().border_t_1().border_color(c.line))
-                    .child(title("LOCATIONS"));
+                    .child(title(if cfg!(windows) { "DRIVES" } else { "LOCATIONS" }));
             }
             let icon = match label.as_str() {
                 "Home" => I::User,
@@ -329,7 +331,8 @@ impl Browser {
                 "Downloads" => I::ArrowDown,
                 "Documents" => I::FileText,
                 "Applications" => I::Frame,
-                "Macintosh HD" | "System drive" => I::HardDrive,
+                "Macintosh HD" => I::HardDrive,
+                _ if cfg!(windows) && i >= self.favorites.len() => I::HardDrive,
                 "Volumes" => I::Network,
                 _ => I::Folder,
             };
@@ -346,7 +349,11 @@ impl Browser {
                     .hover(move |s| s.bg(c.hover))
                     .when(path == self.tab().path, |s| s.bg(c.pick).text_color(c.ink))
                     .child(Icon::new(icon).size(px(16.)).text_color(c.ink))
-                    .child(label.clone())
+                    .child(div().min_w_0().truncate().child(label.clone()))
+                    .when(cfg!(windows) && i >= self.favorites.len(), |s| {
+                        let hint = path.display().to_string();
+                        s.tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
+                    })
                     .on_click(
                         cx.listener(move |this, _, w, cx| this.navigate(path.clone(), w, cx)),
                     ),
@@ -469,7 +476,7 @@ impl Browser {
             .child(
                 tool("Refresh", I::RefreshCw, c)
                     .mr_1()
-                    .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             )
             .child(if self.editing {
                 div()
@@ -811,7 +818,7 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &ToggleHidden, _, cx| this.toggle_hidden(cx)))
             .on_action(cx.listener(|this, _: &ToggleTheme, w, cx| this.theme(w, cx)))
             .on_action(cx.listener(|this, _: &CopyPath, _, cx| this.copy(cx)))
-            .on_action(cx.listener(|this, _: &Reload, _, cx| this.reload(cx)))
+            .on_action(cx.listener(|this, _: &Reload, _, cx| this.refresh(cx)))
             .on_action(cx.listener(|this, _: &GoUp, w, cx| this.up(w, cx)))
             .on_action(cx.listener(|this, _: &GoBack, w, cx| this.back(false, w, cx)))
             .on_action(cx.listener(|this, _: &GoForward, w, cx| this.back(true, w, cx)))

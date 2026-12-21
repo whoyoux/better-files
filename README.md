@@ -17,6 +17,8 @@ View full size in [Clarity Light](docs/better-files-0.2.0-light.png) or [Clarity
 
 Browse local folders, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Filesystem scans run in the background. The virtual list renders the visible rows. Appearance and hidden-file visibility persist across launches.
 
+On Windows, **Drives** lists drive letters, including mapped network drives, and volumes mounted in folders. The list refreshes in the background while the window is active. Press **F5** to refresh drive names and paths immediately.
+
 Right-click an item to open it, choose an application, reveal it in Finder or Explorer, copy, cut, rename or move it to the system Trash. Right-click empty space to create a folder or file, paste, or refresh. Command-click on Mac or Control-click on Windows toggles items. Shift-click or Shift+Arrow selects a range.
 
 - Drag from empty space or the blank part of a row to select a range. Hold Command on Mac or Ctrl on Windows to add to the selection. Move to the top or bottom edge to scroll. Escape cancels the gesture.

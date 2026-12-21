@@ -1,6 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod clipboard;
 mod commands;
+#[cfg(windows)]
+mod drives;
 mod files;
 mod marquee;
 mod rename;
@@ -65,7 +67,10 @@ struct Browser {
     cut: Option<(u64, std::collections::BTreeSet<PathBuf>)>,
     cancel_transfer: Option<Arc<AtomicBool>>,
     busy: bool,
+    favorites: Vec<(String, PathBuf)>,
     locations: Vec<(String, PathBuf)>,
+    #[cfg(windows)]
+    scanning_drives: bool,
     update: Option<update::Ready>,
     restarting: bool,
 }
@@ -74,7 +79,7 @@ impl Browser {
     fn new(mut paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let path = paths.remove(0);
         let home = std::env::home_dir().unwrap_or_else(|| path.clone());
-        let mut locations = vec![("Home".into(), home.clone())];
+        let mut favorites = vec![("Home".into(), home.clone())];
         if let Some(dirs) = directories::UserDirs::new() {
             for (name, dir) in [
                 ("Desktop", dirs.desktop_dir()),
@@ -83,21 +88,18 @@ impl Browser {
                 ("Pictures", dirs.picture_dir()),
             ] {
                 if let Some(dir) = dir {
-                    locations.push((name.into(), dir.to_owned()));
+                    favorites.push((name.into(), dir.to_owned()));
                 }
             }
         }
         #[cfg(target_os = "macos")]
-        locations.extend([
+        let locations = vec![
             ("Applications".into(), "/Applications".into()),
             ("Volumes".into(), "/Volumes".into()),
             ("Macintosh HD".into(), "/".into()),
-        ]);
-        #[cfg(windows)]
-        locations.push((
-            "System drive".into(),
-            PathBuf::from(std::env::var("SystemDrive").unwrap_or("C:".into()) + "\\"),
-        ));
+        ];
+        #[cfg(not(target_os = "macos"))]
+        let locations = Vec::new();
         let address = cx.new(|cx| InputState::new(window, cx).placeholder("Go to folder"));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter files"));
         let name = cx.new(|cx| InputState::new(window, cx));
@@ -181,10 +183,15 @@ impl Browser {
             cut: None,
             cancel_transfer: None,
             busy: false,
+            favorites,
             locations,
+            #[cfg(windows)]
+            scanning_drives: false,
             update: None,
             restarting: false,
         };
+        #[cfg(windows)]
+        browser.watch_drives(window, cx);
         browser.reload(cx);
         for path in paths {
             browser.tabs.push(Page::new(path));
@@ -252,6 +259,73 @@ impl Browser {
     }
     fn current(&mut self) -> &mut Tab {
         &mut self.tabs[self.active].tab
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        self.refresh_drives(true, cx);
+        self.reload(cx);
+    }
+
+    #[cfg(windows)]
+    fn watch_drives(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_drives(true, cx);
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.refresh_drives(false, cx);
+            }
+        })
+        .detach();
+        cx.spawn_in(window, async move |weak, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(4))
+                    .await;
+                if weak
+                    .update_in(cx, |this, window, cx| {
+                        if window.is_window_active() {
+                            this.refresh_drives(false, cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    #[cfg(windows)]
+    fn refresh_drives(&mut self, force: bool, cx: &mut Context<Self>) {
+        if self.scanning_drives {
+            return;
+        }
+        self.scanning_drives = true;
+        let previous: Vec<_> = if force {
+            Vec::new()
+        } else {
+            self.locations
+                .iter()
+                .map(|(_, path)| path.clone())
+                .collect()
+        };
+        let task = cx
+            .background_executor()
+            .spawn(async move { drives::scan(&previous) });
+        cx.spawn(async move |weak, cx| {
+            let locations = task.await;
+            let _ = weak.update(cx, |this, cx| {
+                this.scanning_drives = false;
+                if let Some(locations) = locations
+                    && locations != this.locations
+                {
+                    this.locations = locations;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
