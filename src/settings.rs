@@ -8,6 +8,7 @@ pub fn folder() -> Option<PathBuf> {
 actions!(
     browser,
     [
+        TrashItems,
         RenameItem,
         NewFolder,
         SelectItems,
@@ -64,6 +65,12 @@ pub fn bind(cx: &mut App) {
         Box::new(NewFolder),
     );
     bind("files.rename", "f2", "f2", Box::new(RenameItem));
+    bind(
+        "files.trash",
+        "cmd-backspace",
+        "delete",
+        Box::new(TrashItems),
+    );
     bind("address", "cmd-l", "ctrl-l", Box::new(Address));
     bind("filter", "cmd-f", "ctrl-f", Box::new(Filter));
     bind("new_tab", "cmd-t", "ctrl-t", Box::new(NewTab));

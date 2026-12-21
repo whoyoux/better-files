@@ -530,6 +530,7 @@ impl Render for Browser {
             .id("details")
             .track_focus(&self.focus)
             .key_context("FileList")
+            .on_action(cx.listener(|this, _: &TrashItems, w, cx| this.trash(w, cx)))
             .on_action(cx.listener(|this, _: &RenameItem, w, cx| this.rename_selected(w, cx)))
             .on_action(cx.listener(|this, _: &SelectItems, _, cx| {
                 this.current().select_all();

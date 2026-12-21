@@ -7,6 +7,64 @@ pub(super) enum NameAction {
 }
 
 impl Browser {
+    pub(super) fn trash(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let selection = &self.tab().selected;
+        if selection.is_empty() || self.busy || self.restarting {
+            return;
+        }
+        let items = if selection.len() == 1 {
+            format!(
+                "“{}”",
+                selection
+                    .first()
+                    .unwrap()
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+            )
+        } else {
+            format!("{} items", selection.len())
+        };
+        let bin = if cfg!(windows) {
+            "the Recycle Bin"
+        } else {
+            "the Trash"
+        };
+        let paths = selection.clone();
+        let folder = self.tab().path.clone();
+        let answer = w.prompt(
+            PromptLevel::Warning,
+            &format!("Move {items} to {bin}?"),
+            None,
+            &["Cancel", "Move"],
+            cx,
+        );
+        cx.spawn(async move |weak, cx| {
+            if answer.await == Ok(1) {
+                let _ = weak.update(cx, |this, cx| {
+                    this.run_job(
+                        "Moving to Trash…",
+                        vec![folder],
+                        move || {
+                            let context = trash::TrashContext::new();
+                            #[cfg(target_os = "macos")]
+                            let context = {
+                                use trash::macos::{DeleteMethod, TrashContextExtMacos};
+                                let mut native = context;
+                                native.set_delete_method(DeleteMethod::NsFileManager);
+                                native
+                            };
+                            context.delete_all(paths)?;
+                            Ok(vec![])
+                        },
+                        cx,
+                    )
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn rename_selected(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.tab().selected.len() == 1
             && let Some(path) = self.tab().selected.first()
