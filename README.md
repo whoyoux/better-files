@@ -4,11 +4,16 @@
 
 A native file browser for Apple Silicon Macs and Windows x64, built with Rust and GPUI. Clarity uses gold folders, separated rows, visible extensions and full-width selection.
 
-[Clarity Light](docs/clarity-light.png) · [Clarity Dark](docs/clarity-dark.png) · [Roadmap](PLAN.md) · [Release guide](docs/releases.md)
+[Download Better Files](https://github.com/whoyoux/better-files/releases/latest) · [Keyboard shortcuts](#keyboard-shortcuts) · [Roadmap](PLAN.md) · [Release guide](docs/releases.md)
 
-![Better Files with a project open in Clarity Dark](docs/clarity-dark.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/clarity-dark.png">
+  <img src="docs/clarity-light.png" alt="Better Files on macOS with three tabs and the context menu open on the docs folder.">
+</picture>
 
-## Developer preview · 0.2.0 on main
+View full size in [Clarity Light](docs/clarity-light.png) or [Clarity Dark](docs/clarity-dark.png).
+
+## Working with files
 
 Browse local folders, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Filesystem scans run in the background. The virtual list renders the visible rows. Appearance and hidden-file visibility persist across launches.
 
@@ -18,8 +23,6 @@ Right-click an item to open it, choose an application, reveal it in Finder or Ex
 - Cut applies within Better Files while the clipboard remains unchanged. Press Escape to cancel a cut. Across volumes, copy first and verify the result before trashing the originals.
 - Existing files are never replaced. A same-folder copy gets a new name. Cancel stops a transfer between files. Completed items remain in place.
 - File operations refresh affected tabs. Refresh manually after external changes. Recursive search and live watching are still planned.
-
-The [0.1.0 download](https://github.com/whoyoux/better-files/releases/tag/v0.1.0) is the original read-only preview.
 
 ## Run from source
 
