@@ -91,7 +91,7 @@ impl Browser {
         let tab = self.tab();
         let entry = tab.row(i);
         let path = entry.path.clone();
-        let selected = tab.selected.as_ref() == Some(&path);
+        let selected = tab.selected.contains(&path);
         let name = cell(Column::Name)
             .gap(px(10.))
             .text_color(c.fg)
@@ -139,7 +139,14 @@ impl Browser {
             .child(cell(Column::Size).child(entry.size.map(files::bytes).unwrap_or("—".into())))
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
                 this.focus.focus(w, cx);
-                this.current().selected = Some(path.clone());
+                cx.stop_propagation();
+                let m = event.modifiers();
+                let toggle = if cfg!(target_os = "macos") {
+                    m.platform
+                } else {
+                    m.control
+                };
+                this.current().pick(i, toggle, m.shift);
                 if event.click_count() == 2 {
                     this.open(w, cx);
                 }
@@ -433,6 +440,7 @@ impl Render for Browser {
                         )
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
                         let hidden = this.hidden;
                         let t = this.current();
                         t.descending = col == t.column && !t.descending;
@@ -474,6 +482,18 @@ impl Render for Browser {
             .into_any_element()
         };
         let details = div()
+            .id("details")
+            .track_focus(&self.focus)
+            .key_context("FileList")
+            .on_action(cx.listener(|this, _: &SelectItems, _, cx| {
+                this.current().select_all();
+                cx.notify();
+            }))
+            .on_click(cx.listener(|this, _, w, cx| {
+                this.focus.focus(w, cx);
+                this.current().select([]);
+                cx.notify();
+            }))
             .flex()
             .flex_col()
             .flex_1()
@@ -491,15 +511,14 @@ impl Render for Browser {
                 } else {
                     ""
                 },
-                if tab.selected.is_some() {
-                    "   ·   1 selected"
+                if tab.selected.is_empty() {
+                    String::new()
                 } else {
-                    ""
+                    format!("   ·   {} selected", tab.selected.len())
                 }
             )
         });
         div()
-            .track_focus(&self.focus)
             .key_context("Browser")
             .size_full()
             .flex()
@@ -526,6 +545,9 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab(this.active, w, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
                 if event.keystroke.key == "escape" {
+                    if this.focus.is_focused(w) {
+                        this.current().select([]);
+                    }
                     if !this.editing {
                         // Programmatic input edits do not emit InputEvent::Change.
                         this.set_filter(String::new(), cx);
@@ -536,8 +558,8 @@ impl Render for Browser {
                     cx.notify();
                 } else if this.focus.is_focused(w) {
                     match event.keystroke.key.as_str() {
-                        "down" => this.step(false, cx),
-                        "up" => this.step(true, cx),
+                        "down" => this.step(false, event.keystroke.modifiers.shift, cx),
+                        "up" => this.step(true, event.keystroke.modifiers.shift, cx),
                         "enter" => this.open(w, cx),
                         "backspace" => this.up(w, cx),
                         _ => {}

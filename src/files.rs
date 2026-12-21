@@ -95,7 +95,9 @@ pub struct Tab {
     pub path: PathBuf,
     pub entries: Vec<Entry>,
     pub visible: Vec<usize>,
-    pub selected: Option<PathBuf>,
+    pub selected: std::collections::BTreeSet<PathBuf>,
+    lead: Option<PathBuf>,
+    anchor: Option<PathBuf>,
     pub back: Vec<PathBuf>,
     pub forward: Vec<PathBuf>,
     pub query: String,
@@ -112,7 +114,9 @@ impl Tab {
             path,
             entries: vec![],
             visible: vec![],
-            selected: None,
+            selected: Default::default(),
+            lead: None,
+            anchor: None,
             back: vec![],
             forward: vec![],
             query: String::new(),
@@ -153,12 +157,64 @@ impl Tab {
                     .then(i.cmp(&j))
             });
         }
-        if self.selected.is_some() && self.cursor().is_none() && !self.loading {
-            self.selected = None;
+        if !self.selected.is_empty() {
+            self.selected = self
+                .visible
+                .iter()
+                .filter_map(|&i| self.selected.take(&self.entries[i].path))
+                .collect();
+            if !self
+                .lead
+                .as_ref()
+                .is_some_and(|p| self.selected.contains(p))
+            {
+                self.lead = self.selected.first().cloned();
+                self.anchor = self.lead.clone();
+            }
         }
     }
+    pub fn select(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        self.selected = paths.into_iter().collect();
+        self.lead = self.selected.first().cloned();
+        self.anchor = self.lead.clone();
+    }
+    pub fn pick(&mut self, row: usize, toggle: bool, range: bool) {
+        let path = self.row(row).path.clone();
+        if range {
+            let from = self
+                .visible
+                .iter()
+                .position(|&i| Some(&self.entries[i].path) == self.anchor.as_ref())
+                .unwrap_or(0);
+            if !toggle {
+                self.selected.clear();
+            }
+            for &i in &self.visible[from.min(row)..=from.max(row)] {
+                self.selected.insert(self.entries[i].path.clone());
+            }
+            self.lead = Some(path);
+        } else if toggle {
+            if self.selected.remove(&path) {
+                self.lead = self.selected.first().cloned();
+            } else {
+                self.selected.insert(path.clone());
+                self.lead = Some(path);
+            }
+            self.anchor = self.lead.clone();
+        } else {
+            self.select([path]);
+        }
+    }
+    pub fn select_all(&mut self) {
+        let paths = self
+            .visible
+            .iter()
+            .map(|&i| self.entries[i].path.clone())
+            .collect::<Vec<_>>();
+        self.select(paths);
+    }
     pub fn cursor(&self) -> Option<usize> {
-        let selected = self.selected.as_ref()?;
+        let selected = self.lead.as_ref()?;
         self.visible
             .iter()
             .position(|&i| self.entries[i].path == *selected)
@@ -196,9 +252,12 @@ fn browse_a_project_and_filter_without_losing_the_selected_file() -> io::Result<
     tab.rebuild(false);
     assert_eq!(tab.visible.len(), 2);
     assert_eq!(tab.row(0).name, "src");
-    tab.selected = Some(file);
+    tab.pick(0, false, false);
+    tab.pick(1, false, true);
+    assert_eq!(tab.selected.len(), 2);
     tab.query = "ÉC".into();
     tab.rebuild(true);
+    assert_eq!(tab.selected, [file].into());
     assert_eq!(tab.cursor(), Some(0));
     assert_eq!(tab.row(0).size, Some(5));
     Ok(())

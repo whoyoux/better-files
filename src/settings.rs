@@ -8,6 +8,7 @@ pub fn folder() -> Option<PathBuf> {
 actions!(
     browser,
     [
+        SelectItems,
         Address,
         Filter,
         NewTab,
@@ -44,11 +45,16 @@ pub fn bind(cx: &mut App) {
                 "ctrl-shift-." => "ctrl->",
                 other => other,
             };
-            let load = |s| KeyBinding::load(s, action.boxed_clone(), None, false, None, cx);
+            let predicate = name
+                .starts_with("files.")
+                .then(|| std::rc::Rc::new(KeyBindingContextPredicate::parse("FileList").unwrap()));
+            let load =
+                |s| KeyBinding::load(s, action.boxed_clone(), predicate.clone(), false, None, cx);
             if let Ok(binding) = load(key).or_else(|_| load(default)) {
                 cx.bind_keys([binding]);
             }
         };
+    bind("files.select_all", "cmd-a", "ctrl-a", Box::new(SelectItems));
     bind("address", "cmd-l", "ctrl-l", Box::new(Address));
     bind("filter", "cmd-f", "ctrl-f", Box::new(Filter));
     bind("new_tab", "cmd-t", "ctrl-t", Box::new(NewTab));

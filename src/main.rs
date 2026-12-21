@@ -120,7 +120,7 @@ impl Browser {
                 }
                 InputEvent::PressEnter { .. } => {
                     this.focus.focus(window, cx);
-                    this.step(false, cx);
+                    this.step(false, false, cx);
                 }
                 _ => {}
             },
@@ -251,6 +251,9 @@ impl Browser {
                         return;
                     };
                     let tab = &mut page.tab;
+                    if !done && (!tab.entries.is_empty() || !tab.selected.is_empty()) {
+                        return;
+                    }
                     tab.loading = !done;
                     match result {
                         Ok(entries) => tab.entries = entries,
@@ -289,11 +292,12 @@ impl Browser {
     }
     fn switch_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let t = self.current();
-        t.selected = t
+        let parent_selection = t
             .path
             .parent()
             .filter(|parent| *parent == path)
             .map(|_| t.path.clone());
+        t.select(parent_selection);
         t.path = path;
         t.entries.clear();
         t.visible.clear();
@@ -363,7 +367,7 @@ impl Browser {
         });
         cx.notify();
     }
-    fn step(&mut self, up: bool, cx: &mut Context<Self>) {
+    fn step(&mut self, up: bool, extend: bool, cx: &mut Context<Self>) {
         let t = self.tab();
         if t.visible.is_empty() {
             return;
@@ -373,7 +377,7 @@ impl Browser {
             Some(i) if up => i.saturating_sub(1),
             Some(i) => (i + 1).min(t.visible.len() - 1),
         };
-        self.current().selected = Some(t.row(row).path.clone());
+        self.current().pick(row, false, extend);
         self.tabs[self.active]
             .scroll
             .scroll_to_item(row, ScrollStrategy::Nearest);
@@ -414,10 +418,17 @@ impl Browser {
         cx.notify();
     }
     fn copy(&self, cx: &mut Context<Self>) {
-        let path = self.tab().selected.as_ref().unwrap_or(&self.tab().path);
-        cx.write_to_clipboard(ClipboardItem::new_string(
-            path.to_string_lossy().into_owned(),
-        ));
+        let tab = self.tab();
+        let paths = if tab.selected.is_empty() {
+            tab.path.display().to_string()
+        } else {
+            tab.selected
+                .iter()
+                .map(|p| p.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(paths));
     }
     fn theme(&self, window: &mut Window, cx: &mut Context<Self>) {
         let mode = if Theme::global(cx).is_dark() {
