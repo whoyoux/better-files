@@ -8,6 +8,7 @@ pub fn folder() -> Option<PathBuf> {
 actions!(
     browser,
     [
+        OpenWith,
         OpenItem,
         OpenTab,
         Reveal,

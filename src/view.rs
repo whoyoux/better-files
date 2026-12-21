@@ -254,6 +254,7 @@ impl Browser {
                 let menu = if single {
                     menu.menu("Open", Box::new(OpenItem))
                         .when(directory, |m| m.menu("Open in New Tab", Box::new(OpenTab)))
+                        .menu("Open With…", Box::new(OpenWith))
                         .menu(
                             if cfg!(windows) {
                                 "Show in Explorer"
@@ -671,6 +672,7 @@ impl Render for Browser {
             .map(|s| drop_target(s, tab.path.clone(), c, cx))
             .track_focus(&self.focus)
             .key_context("FileList")
+            .on_action(cx.listener(|this, _: &OpenWith, _, cx| this.launch(system::open_with, cx)))
             .on_action(cx.listener(|this, _: &OpenItem, w, cx| this.open(w, cx)))
             .on_action(cx.listener(|this, _: &OpenTab, w, cx| {
                 if let Some(path) = this.tab().selected.first() {

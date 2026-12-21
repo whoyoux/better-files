@@ -4,6 +4,7 @@ mod commands;
 mod files;
 mod rename;
 mod settings;
+mod system;
 mod transfer;
 use commands::NameAction;
 mod update;
