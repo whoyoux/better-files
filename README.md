@@ -7,11 +7,11 @@ A native file browser for Apple Silicon Macs and Windows x64, built with Rust an
 [Download Better Files](https://github.com/whoyoux/better-files/releases/latest) · [Keyboard shortcuts](#keyboard-shortcuts) · [Roadmap](PLAN.md) · [Release guide](docs/releases.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/clarity-dark.png">
-  <img src="docs/clarity-light.png" alt="Better Files on macOS with three tabs and the context menu open on the docs folder.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/better-files-0.2.0-dark.png">
+  <img src="docs/better-files-0.2.0-light.png" alt="Better Files on macOS with three tabs and the context menu open on the docs folder.">
 </picture>
 
-View full size in [Clarity Light](docs/clarity-light.png) or [Clarity Dark](docs/clarity-dark.png).
+View full size in [Clarity Light](docs/better-files-0.2.0-light.png) or [Clarity Dark](docs/better-files-0.2.0-dark.png).
 
 ## Working with files
 
