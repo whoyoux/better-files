@@ -8,11 +8,18 @@ A native file browser for Apple Silicon Macs and Windows x64, built with Rust an
 
 ![Better Files with a project open in Clarity Dark](docs/clarity-dark.png)
 
-## Developer preview
+## Developer preview · 0.2.0 on main
 
 Browse local folders, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Filesystem scans run in the background. The virtual list renders the visible rows. Appearance and hidden-file visibility persist across launches.
 
-The browser is read-only. File transfers, rename, Trash, multi-selection, recursive search and live refresh are still planned. Refresh manually after external changes. Opening a file hands it to another application, which may change the file.
+Right-click an item to open it, choose an application, reveal it in Finder or Explorer, copy, cut, rename or move it to the system Trash. Right-click empty space to create a folder or file, paste, or refresh. Command-click on Mac or Control-click on Windows toggles items. Shift-click or Shift+Arrow selects a range.
+
+- Drag onto a folder, tab, sidebar location or breadcrumb to move. Hold Option on Mac or Ctrl on Windows to copy. Incoming files from other apps are copied. macOS also supports dragging files out of the window.
+- Cut applies within Better Files while the clipboard remains unchanged. Press Escape to cancel a cut. Across volumes, copy first and verify the result before trashing the originals.
+- Existing files are never replaced. A same-folder copy gets a new name. Cancel stops a transfer between files. Completed items remain in place.
+- File operations refresh affected tabs. Refresh manually after external changes. Recursive search and live watching are still planned.
+
+The [0.1.0 download](https://github.com/whoyoux/better-files/releases/tag/v0.1.0) is the original read-only preview.
 
 ## Run from source
 
@@ -30,6 +37,12 @@ Use arrows to select, Enter or double-click to open, Backspace to go up and Esca
 
 | Action | macOS | Windows | Config key |
 | --- | --- | --- | --- |
+| New folder | ⌘⇧N | Ctrl+Shift+N | `new_folder` |
+| New file | ⌘N | Ctrl+N | `files.new` |
+| Rename | F2 | F2 | `files.rename` |
+| Move to Trash or Recycle Bin | ⌘⌫ | Delete | `files.trash` |
+| Select all visible items | ⌘A | Ctrl+A | `files.select_all` |
+| Copy / cut / paste | ⌘C / ⌘X / ⌘V | Ctrl+C / Ctrl+X / Ctrl+V | `files.copy`, `files.cut`, `files.paste` |
 | Edit path | ⌘L | Ctrl+L | `address` |
 | Filter this folder | ⌘F | Ctrl+F | `filter` |
 | New tab | ⌘T | Ctrl+T | `new_tab` |
