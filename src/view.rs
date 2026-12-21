@@ -303,11 +303,10 @@ impl Browser {
             .gap_3()
             .border_b_1()
             .border_color(c.line)
-            .child(folder())
-            .child(if matches!(self.naming, Some(NameAction::Rename(_))) {
-                "Rename"
-            } else {
-                "New folder"
+            .child(match &self.naming {
+                Some(NameAction::Rename(_)) => "Rename",
+                Some(NameAction::File) => "New file",
+                _ => "New folder",
             })
             .child(div().flex_1().child(Input::new(&self.name)))
             .child(
@@ -621,6 +620,9 @@ impl Render for Browser {
             .map(|s| drop_target(s, tab.path.clone(), c, cx))
             .track_focus(&self.focus)
             .key_context("FileList")
+            .on_action(
+                cx.listener(|this, _: &NewFile, _w, cx| this.begin_name(NameAction::File, _w, cx)),
+            )
             .on_action(cx.listener(|this, _: &CutItems, _w, cx| this.copy_items(true, cx)))
             .on_action(cx.listener(|this, _: &PasteItems, _w, cx| this.paste(cx)))
             .on_action(cx.listener(|this, _: &CopyItems, _w, cx| this.copy_items(false, cx)))

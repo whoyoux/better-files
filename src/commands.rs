@@ -2,6 +2,7 @@ use super::*;
 use std::path::Path;
 
 pub(super) enum NameAction {
+    File,
     Folder,
     Rename(PathBuf),
 }
@@ -166,6 +167,7 @@ impl Browser {
         }
         self.message = None;
         let value = match &action {
+            NameAction::File => "Untitled.txt".into(),
             NameAction::Folder => "New folder".into(),
             NameAction::Rename(source) => source
                 .file_name()
@@ -203,12 +205,16 @@ impl Browser {
         self.focus.focus(w, cx);
         self.run_job(
             match action {
+                NameAction::File => "Creating file…",
                 NameAction::Folder => "Creating folder…",
                 NameAction::Rename(_) => "Renaming…",
             },
             vec![folder],
             move || {
                 match action {
+                    NameAction::File => {
+                        std::fs::File::create_new(&target)?;
+                    }
                     NameAction::Folder => std::fs::create_dir(&target)?,
                     NameAction::Rename(source) if source != target => {
                         rename::rename(&source, &target)?
