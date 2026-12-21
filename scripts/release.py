@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify both native builds and assemble a draft GitHub Release on the signing Mac."""
+"""Verify native builds and sign the two update indexes on the release runner."""
 import argparse
 import hashlib
 import json
@@ -10,11 +10,9 @@ import subprocess
 import tempfile
 import zipfile
 
-REPO = "whoyoux/better-files"
 PRODUCT = "dev.whxx.betterfiles"
 DIST = Path("dist")
 VERSION = re.search(r'^version = "(\d+\.\d+\.\d+)"$', Path("Cargo.toml").read_text(), re.M)[1]
-TAG = "v" + VERSION
 OPENSSL = os.getenv("OPENSSL", "openssl")
 
 
@@ -78,52 +76,49 @@ def sign(index, key):
     return signature
 
 
-def draft():
-    require(not run("git", "status", "--porcelain"), "Use a clean checkout")
-    head = run("git", "rev-parse", "HEAD").decode().strip()
-    require(run("git", "rev-parse", TAG + "^{commit}").decode().strip() == head,
-            "Check out the release tag")
-    runs = json.loads(run("gh", "run", "list", "-R", REPO, "--workflow", "check.yml",
-                          "--event", "push", "--commit", head, "--json",
-                          "databaseId,headBranch,conclusion"))
-    tagged = [r for r in runs if r["headBranch"] == TAG]
-    require(tagged and tagged[0]["conclusion"] == "success", "Wait for green tag builds")
-    key = Path(os.getenv("UPDATE_KEY", "~/.config/whxx/better-files/update.pem")).expanduser()
-    require(key.is_file() and not key.stat().st_mode & 0o077, "Expected a private signing key")
-    run("bash", "scripts/macos.sh", "--release")
+def verify_windows(folder):
+    index, package = verify_feed(folder, "win-x64")
+    setup = folder / f"{PRODUCT}-win-x64-Setup.exe"
+    require(setup.is_file() and not setup.is_symlink(), "Missing Windows installer")
+    with setup.open("rb") as installer:
+        require(installer.read(2) == b"MZ", "Invalid Windows installer")
+        installer.seek(-package.stat().st_size, os.SEEK_END)
+        require(installer.read() == package.read_bytes(), "Installer and update package differ")
+    return index
+
+
+def assemble():
+    secret = os.environ.pop("BF_UPDATE_SIGNING_KEY", "")
+    require(secret, "Missing update signing key")
+    mac, package = verify_feed(DIST, "osx-arm64")
+    win = verify_windows(DIST)
+    archive = DIST / f"Better-Files-{VERSION}-arm64.zip"
     with tempfile.TemporaryDirectory() as temp:
-        staging = Path(temp)
-        run("gh", "run", "download", str(tagged[0]["databaseId"]), "-R", REPO,
-            "-n", "windows-x64", "-D", staging)
-        archive = DIST / f"Better-Files-{VERSION}-arm64.zip"
-        setup = staging / f"{PRODUCT}-win-x64-Setup.exe"
-        require(setup.is_file() and not setup.is_symlink(), "Missing Windows installer")
-        files = [archive, setup]
-        for folder, channel in [(DIST, "osx-arm64"), (staging, "win-x64")]:
-            index, package = verify_feed(folder, channel)
-            if channel == "osx-arm64":
-                verify_mac(package, DIST / "Better Files.app")
-            files.extend([index, package])
-        for index in [f for f in files if f.suffix == ".json"]:
-            files.append(sign(index, key))
-        notes = (f"macOS Apple Silicon: {archive.name} (Developer ID, notarized).\n\n"
-                 f"Windows x64: {setup.name} (unsigned, SmartScreen may warn).\n\n"
-                 "Other assets are for automatic updates.")
-        print(run("gh", "release", "create", TAG, "-R", REPO, "--draft", "--verify-tag",
-                  "--title", f"Better Files {VERSION}", "--notes", notes, *files).decode())
+        run("ditto", "-x", "-k", archive, temp)
+        app = Path(temp) / "Better Files.app"
+        verify_mac(package, app)
+        run("xcrun", "stapler", "validate", app)
+        run("spctl", "--assess", "--type", "execute", app)
+    with tempfile.NamedTemporaryFile() as key:
+        key.write(secret.encode())
+        key.flush()
+        for index in (mac, win):
+            sign(index, key.name)
+    print("Verified both installers and signed both update indexes")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--draft", action="store_true", help="Build and upload a draft from a green tag")
-    parser.add_argument("--windows", type=Path, help="Verify an existing Windows artifact directory")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--assemble", action="store_true", help="Verify and sign dist on the release runner")
+    modes.add_argument("--windows", type=Path, help="Verify an existing Windows artifact directory")
     args = parser.parse_args()
-    if args.draft:
-        draft()
+    if args.assemble:
+        assemble()
     else:
         _, package = verify_feed(DIST, "osx-arm64")
         verify_mac(package, DIST / "Better Files.app")
         print("Verified local macOS package")
         if args.windows:
-            verify_feed(args.windows, "win-x64")
+            verify_windows(args.windows)
             print("Verified Windows package")

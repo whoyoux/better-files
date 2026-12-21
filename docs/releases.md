@@ -1,17 +1,33 @@
 # Release guide
 
-## Where the release runs
+GitHub Actions runs the complete release on hosted runners. A version tag builds, tests, signs, notarizes and publishes the release. The developer Mac can be offline after the tag reaches GitHub.
 
-Pushing a version tag starts [Native checks](../.github/workflows/check.yml). Publishing a release requires a separate step on the signing Mac. The workflow uses read-only repository access and requires no Apple credentials or update signing secrets in GitHub Actions.
+## Publish a stable version
 
-| Where | Work | Output |
-| --- | --- | --- |
-| GitHub Actions on macOS and Windows | Build and test the tagged code, check formatting and run Clippy | Native check results |
-| GitHub Actions on Windows | Build in release mode and [package with Velopack](../scripts/windows.ps1) | Unsigned x64 installer and update files |
-| Signing Mac | [Build the Apple Silicon release](../scripts/macos.sh), sign with Developer ID, submit to Apple's notary service, validate the stapled ticket and check Gatekeeper acceptance | Notarized ZIP and macOS update files |
-| Signing Mac | [Verify the packages and sign both update indexes](../scripts/release.py), then upload with GitHub CLI | Draft GitHub Release |
+1. Set the same new stable version in Cargo.toml and Cargo.lock and push the reviewed changes to `main`.
+2. Run **Native checks and releases** manually on `main` to rehearse the signed build. Download the `verified-release` artifact for installation tests. Manual runs never publish.
+3. Tag the tested commit with a lightweight tag matching Cargo.toml, such as `v0.2.1`, and push that tag. Use a new version for each public build.
+4. Check the [workflow](../.github/workflows/check.yml) and [GitHub Releases](https://github.com/whoyoux/better-files/releases). The publish job creates a draft, checks all eight uploaded files against their SHA-256 digests and marks the release as latest. If an upload fails, inspect the draft before retrying.
 
-The signing Mac uses a local Developer ID identity and a Keychain profile for notarization. The separate Ed25519 key signs the update indexes. Keep all three off public runners. Distribution is through GitHub Releases and does not involve an App Store submission.
+| Stage | What runs |
+| --- | --- |
+| Native checks | Windows x64 and Apple Silicon run formatting, compilation, tests and Clippy. Windows embeds the taskbar icon, verifies it loads and builds the unsigned installer. |
+| Signing | A fresh macOS runner checks the source commit, imports the Developer ID certificate into a temporary Keychain, signs the app, submits it to Apple's notary service through Velopack and checks the stapled ticket and Gatekeeper assessment. |
+| Update verification | The runner compares the installers with their update packages, checks each package identity, version, size and digest, then signs and verifies both channel indexes. |
+| Publication | A separate job with repository write access publishes only the verified assets on a tag push. It receives no signing secrets. |
+
+## Signing credentials
+
+The GitHub environment `production` allows `main` and version tags matching `v*`. Pull requests and regular pushes to main run without signing credentials. The signing job requires the tagged commit to be on main. Only the signing steps receive secrets.
+
+| Environment secret | Purpose |
+| --- | --- |
+| `CSC_LINK` | Base64-encoded PKCS#12 containing the Developer ID Application certificate and private key |
+| `CSC_KEY_PASSWORD` | Password for the encrypted PKCS#12 |
+| `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_SPECIFIC_PASSWORD` | Apple notary service authentication |
+| `BF_UPDATE_SIGNING_KEY` | Better Files Ed25519 private key in PEM format, paired with `assets/update.pub` |
+
+Keep an encrypted backup of the update key. Replacing it without a transition release prevents existing installations from authenticating updates. The app is distributed outside the Mac App Store.
 
 ## Local build
 
@@ -27,15 +43,6 @@ python3 scripts/release.py
 The default build creates a Developer ID signed local preview with Hardened Runtime and no additional entitlements. It checks the bundle ID, version, signature and updater after extracting the ZIP. Set `SIGN_IDENTITY` to an exact Developer ID Application identity if multiple certificates are present. Only the release mode requires notarization. Never distribute a preview as a notarized build.
 
 CI runs checks on both platforms and packages the unsigned Windows x64 installer on pushes to main and version tags. To check a downloaded Windows artifact together with the local Mac build, run `python3 scripts/release.py --windows path/to/windows-x64`.
-
-## Draft a release
-
-1. Bump Cargo.toml and Cargo.lock together. Commit, review and push a lightweight tag matching the version, such as `v0.2.0`. Wait for the tag's Native checks workflow to succeed.
-2. On the Mac, check out that exact commit with a clean working tree. Authenticate GitHub CLI with release write access. Install Python 3.9+ and OpenSSL 3 or newer. Set `OPENSSL` if necessary.
-3. Set `NOTARY_PROFILE` to a working notarytool profile in the macOS keychain. Check it with `xcrun notarytool history --keychain-profile "$NOTARY_PROFILE"`. The profile must belong to the team signing this app.
-4. The private Ed25519 signing key defaults to `~/.config/whxx/better-files/update.pem`. Override with `UPDATE_KEY`. Restrict it to the owner, keep an encrypted offline backup and retain the same key across versions. Only the 32-byte public key in `assets/update.pub` belongs in Git. Plan an overlap release before rotation.
-5. Run `python3 scripts/release.py --draft`. It builds the Mac release using Velopack's notarization flow, checks the stapled ticket and Gatekeeper assessment, downloads the matching Windows artifact, verifies both package identities and hashes, compares the Mac update to the extracted app and signs the two channel indexes. It creates a draft with both downloads and all update assets.
-6. Before publishing, verify a fresh downloaded install and the installed update path on both platforms. Check restored tabs, permissions, a corrupted download and recovery after a failed launch. Check notices, product naming and release notes. Keep the draft private until checks pass. The Windows installer has no Authenticode signature and may trigger SmartScreen.
 
 ## Client behavior
 

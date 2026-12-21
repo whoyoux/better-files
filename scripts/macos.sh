@@ -9,8 +9,10 @@ if [[ ${1:-} == --release ]]; then
     : "${NOTARY_PROFILE:?Set NOTARY_PROFILE to an existing notarytool profile}"
     args+=(--notaryProfile "$NOTARY_PROFILE")
 fi
-cargo build --locked --release
-bash scripts/icon.sh
+if [[ ${2:-} != --prebuilt ]]; then
+    cargo build --locked --release
+    bash scripts/icon.sh
+fi
 stage=$(mktemp -d "$PWD/target/mac.XXXXXX")
 mkdir "$stage/bin"
 cp target/release/better-files "$stage/bin/"
