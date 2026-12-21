@@ -371,8 +371,11 @@ impl Browser {
         }
     }
     fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tab(self.tab().path.clone(), window, cx);
+    }
+    fn open_tab(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.previous = Some(self.active);
-        self.tabs.push(Page::new(self.tab().path.clone()));
+        self.tabs.push(Page::new(path));
         self.active = self.tabs.len() - 1;
         self.reset_view(window, cx);
         self.reload(cx);

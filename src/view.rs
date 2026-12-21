@@ -1,6 +1,7 @@
 use super::*;
 use chrono::{DateTime, Local};
 use files::Column;
+use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::{
     component::{Icon, IconName as I, Sizable, input::Input, tooltip::Tooltip},
     prelude::FluentBuilder,
@@ -142,6 +143,8 @@ impl Browser {
         let entry = tab.row(i);
         let path = entry.path.clone();
         let selected = tab.selected.contains(&path);
+        let single = !selected || tab.selected.len() == 1;
+        let focus = self.focus.clone();
         let weak = cx.weak_entity();
         let directory = entry.directory;
         let origin = path.clone();
@@ -236,6 +239,53 @@ impl Browser {
                 }
                 cx.notify();
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, w, cx| {
+                    this.focus.focus(w, cx);
+                    if !this.tab().selected.contains(&path) {
+                        this.current().select([path.clone()]);
+                        cx.notify();
+                    }
+                }),
+            )
+            .context_menu(move |menu, _, _| {
+                let menu = menu.action_context(focus.clone());
+                let menu = if single {
+                    menu.menu("Open", Box::new(OpenItem))
+                        .when(directory, |m| m.menu("Open in New Tab", Box::new(OpenTab)))
+                        .menu(
+                            if cfg!(windows) {
+                                "Show in Explorer"
+                            } else {
+                                "Reveal in Finder"
+                            },
+                            Box::new(Reveal),
+                        )
+                        .separator()
+                } else {
+                    menu
+                };
+                menu.menu("Cut", Box::new(CutItems))
+                    .menu("Copy", Box::new(CopyItems))
+                    .when(directory && single, |m| {
+                        m.menu("Paste into Folder", Box::new(PasteInto))
+                    })
+                    .menu(
+                        if single { "Copy Path" } else { "Copy Paths" },
+                        Box::new(CopyPath),
+                    )
+                    .separator()
+                    .when(single, |m| m.menu("Rename…", Box::new(RenameItem)))
+                    .menu(
+                        if cfg!(windows) {
+                            "Move to Recycle Bin…"
+                        } else {
+                            "Move to Trash…"
+                        },
+                        Box::new(TrashItems),
+                    )
+            })
     }
 
     fn sidebar(&self, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
@@ -615,16 +665,35 @@ impl Render for Browser {
             .size_full()
             .into_any_element()
         };
+        let list_focus = self.focus.clone();
         let details = div()
             .id("details")
             .map(|s| drop_target(s, tab.path.clone(), c, cx))
             .track_focus(&self.focus)
             .key_context("FileList")
+            .on_action(cx.listener(|this, _: &OpenItem, w, cx| this.open(w, cx)))
+            .on_action(cx.listener(|this, _: &OpenTab, w, cx| {
+                if let Some(path) = this.tab().selected.first() {
+                    this.open_tab(path.clone(), w, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Reveal, _, cx| {
+                if let Some(path) = this.tab().selected.first() {
+                    cx.reveal_path(path);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PasteInto, _, cx| {
+                if let Some(path) = this.tab().selected.first() {
+                    this.paste(path.clone(), cx);
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &NewFile, _w, cx| this.begin_name(NameAction::File, _w, cx)),
             )
             .on_action(cx.listener(|this, _: &CutItems, _w, cx| this.copy_items(true, cx)))
-            .on_action(cx.listener(|this, _: &PasteItems, _w, cx| this.paste(cx)))
+            .on_action(
+                cx.listener(|this, _: &PasteItems, _w, cx| this.paste(this.tab().path.clone(), cx)),
+            )
             .on_action(cx.listener(|this, _: &CopyItems, _w, cx| this.copy_items(false, cx)))
             .on_action(cx.listener(|this, _: &TrashItems, w, cx| this.trash(w, cx)))
             .on_action(cx.listener(|this, _: &RenameItem, w, cx| this.rename_selected(w, cx)))
@@ -644,7 +713,26 @@ impl Render for Browser {
             .h_full()
             .overflow_hidden()
             .child(header)
-            .child(content);
+            .child(content)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, w, cx| {
+                    this.focus.focus(w, cx);
+                    this.current().select([]);
+                    cx.notify();
+                }),
+            )
+            .context_menu(move |m, _, _| {
+                m.action_context(list_focus.clone())
+                    .menu("New Folder…", Box::new(NewFolder))
+                    .menu("New File…", Box::new(NewFile))
+                    .separator()
+                    .menu("Paste", Box::new(PasteItems))
+                    .menu("Copy Folder Path", Box::new(CopyPath))
+                    .separator()
+                    .menu("Select All", Box::new(SelectItems))
+                    .menu("Refresh", Box::new(Reload))
+            });
         let status = self
             .message
             .clone()

@@ -37,7 +37,7 @@ impl Browser {
         });
         cx.notify();
     }
-    pub(super) fn paste(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn paste(&mut self, destination: PathBuf, cx: &mut Context<Self>) {
         let sequence = clipboard::sequence();
         match clipboard::read() {
             Ok(paths) if paths.is_empty() => {
@@ -54,7 +54,7 @@ impl Browser {
                 });
                 if !self.busy && !self.restarting {
                     self.cut = None;
-                    self.transfer(paths, self.tab().path.clone(), moving, cx);
+                    self.transfer(paths, destination, moving, cx);
                 }
             }
             Err(e) => self.message = Some(e.to_string()),
