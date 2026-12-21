@@ -1,4 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#d97706"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">BF</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#489dff"/><stop offset="1" stop-color="#0b46b6"/></linearGradient>
+    <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#ffe18b"/><stop offset="1" stop-color="#ffad2c"/></linearGradient>
+  </defs>
+  <rect x="7" y="7" width="114" height="114" rx="26" fill="url(#sky)"/>
+  <path d="M22 41Q22 34 29 34H50L60 44H99Q106 44 106 51V90Q106 97 99 97H29Q22 97 22 90Z" fill="#ee9020"/>
+  <rect x="31" y="48" width="66" height="37" rx="4" fill="white"/>
+  <path d="M22 62Q22 56 28 56H100Q106 56 106 62V90Q106 97 99 97H29Q22 97 22 90Z" fill="url(#gold)"/>
+  <path d="M39 69L48 76L39 83M56 83H72" fill="none" stroke="#74390c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
