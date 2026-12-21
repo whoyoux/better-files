@@ -74,8 +74,14 @@ impl Browser {
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel_transfer = Some(cancel.clone());
         let mut folders = vec![destination.clone()];
+        let mut redirects = Vec::new();
         if moving {
             for path in &paths {
+                if let Some(name) = path.file_name()
+                    && self.tabs.iter().any(|page| page.tab.path.starts_with(path))
+                {
+                    redirects.push((path.clone(), destination.join(name)));
+                }
                 if let Some(parent) = path.parent()
                     && !folders.iter().any(|p| p == parent)
                 {
@@ -86,6 +92,7 @@ impl Browser {
         self.run_job(
             if moving { "Moving…" } else { "Copying…" },
             folders,
+            redirects,
             move || transfer::transfer(&paths, &destination, moving, &cancel),
             cx,
         );
@@ -128,7 +135,12 @@ impl Browser {
                 let _ = weak.update(cx, |this, cx| {
                     this.run_job(
                         "Moving to Trash…",
-                        vec![folder],
+                        vec![folder.clone()],
+                        paths
+                            .iter()
+                            .filter(|p| this.tabs.iter().any(|page| page.tab.path.starts_with(p)))
+                            .map(|p| (p.clone(), folder.clone()))
+                            .collect(),
                         move || {
                             let context = trash::TrashContext::new();
                             #[cfg(target_os = "macos")]
@@ -210,6 +222,10 @@ impl Browser {
                 NameAction::Rename(_) => "Renaming…",
             },
             vec![folder],
+            match &action {
+                NameAction::Rename(source) => vec![(source.clone(), target.clone())],
+                _ => vec![],
+            },
             move || {
                 match action {
                     NameAction::File => {
@@ -227,10 +243,11 @@ impl Browser {
         );
     }
 
-    pub(super) fn run_job(
+    fn run_job(
         &mut self,
         label: &'static str,
         folders: Vec<PathBuf>,
+        redirects: Vec<(PathBuf, PathBuf)>,
         task: impl FnOnce() -> anyhow::Result<Vec<PathBuf>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -249,6 +266,23 @@ impl Browser {
                 this.message = result.as_ref().err().map(|e| format!("{e:#}"));
                 for i in 0..this.tabs.len() {
                     let tab = &mut this.tabs[i].tab;
+                    if let Ok(created) = &result
+                        && let Some((from, to)) = redirects
+                            .iter()
+                            .find(|(from, _)| tab.path.starts_with(from))
+                    {
+                        // Deleting an ancestor returns its open tabs to the surviving parent.
+                        tab.path = if created.is_empty() || tab.path == *from {
+                            to.clone()
+                        } else {
+                            to.join(tab.path.strip_prefix(from).unwrap())
+                        };
+                        tab.entries.clear();
+                        tab.visible.clear();
+                        tab.select([]);
+                        this.reload_page(i, cx);
+                        continue;
+                    }
                     if !folders.contains(&tab.path) {
                         continue;
                     }

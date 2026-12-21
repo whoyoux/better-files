@@ -795,7 +795,9 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab(this.active, w, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
                 if event.keystroke.key == "escape" {
-                    this.cut = None;
+                    if this.cut.take().is_some() && !this.busy {
+                        this.message = None;
+                    }
                     if this.naming.is_some() {
                         this.message = None;
                         this.reset_view(w, cx);
