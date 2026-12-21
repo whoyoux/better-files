@@ -135,6 +135,12 @@ impl Browser {
             .border_b_1()
             .border_color(c.rule)
             .text_color(c.low)
+            .when(
+                self.cut
+                    .as_ref()
+                    .is_some_and(|(_, paths)| paths.contains(&path)),
+                |s| s.opacity(0.55),
+            )
             .when(selected, |s| s.bg(c.pick))
             .when(!selected, |s| s.hover(move |s| s.bg(c.hover)))
             .child(name)
@@ -448,6 +454,13 @@ impl Browser {
 }
 impl Render for Browser {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self
+            .cut
+            .as_ref()
+            .is_some_and(|(seq, _)| *seq != clipboard::sequence())
+        {
+            self.cut = None;
+        }
         let dark = Theme::global(cx).is_dark();
         let c = Colors::new(dark);
         let tab = self.tab();
@@ -530,8 +543,9 @@ impl Render for Browser {
             .id("details")
             .track_focus(&self.focus)
             .key_context("FileList")
+            .on_action(cx.listener(|this, _: &CutItems, _w, cx| this.copy_items(true, cx)))
             .on_action(cx.listener(|this, _: &PasteItems, _w, cx| this.paste(cx)))
-            .on_action(cx.listener(|this, _: &CopyItems, _w, cx| this.copy_items(cx)))
+            .on_action(cx.listener(|this, _: &CopyItems, _w, cx| this.copy_items(false, cx)))
             .on_action(cx.listener(|this, _: &TrashItems, w, cx| this.trash(w, cx)))
             .on_action(cx.listener(|this, _: &RenameItem, w, cx| this.rename_selected(w, cx)))
             .on_action(cx.listener(|this, _: &SelectItems, _, cx| {
@@ -611,6 +625,7 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab(this.active, w, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
                 if event.keystroke.key == "escape" {
+                    this.cut = None;
                     if this.naming.is_some() {
                         this.message = None;
                         this.reset_view(w, cx);

@@ -15,12 +15,22 @@ impl Browser {
             .map(|e| (e.path.clone(), e.directory))
             .collect()
     }
-    pub(super) fn copy_items(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn copy_items(&mut self, cut: bool, cx: &mut Context<Self>) {
         let files = self.selected_files();
         if files.is_empty() {
             return;
         }
+        self.cut = None;
         self.message = Some(match clipboard::write(&files) {
+            Ok(()) if cut => {
+                let seq = clipboard::sequence();
+                if seq != 0 {
+                    self.cut = Some((seq, self.tab().selected.clone()));
+                    format!("Cut {} · Paste to move", files.len())
+                } else {
+                    "Could not track clipboard · Copied instead".into()
+                }
+            }
             Ok(()) => format!("Copied {} to clipboard", files.len()),
             Err(e) => e.to_string(),
         });
@@ -35,7 +45,17 @@ impl Browser {
             Ok(_) if sequence != clipboard::sequence() => {
                 self.message = Some("Clipboard changed, paste again".into())
             }
-            Ok(paths) => self.transfer(paths, self.tab().path.clone(), false, cx),
+            Ok(paths) => {
+                let moving = self.cut.as_ref().is_some_and(|(seq, files)| {
+                    *seq == sequence
+                        && files.len() == paths.len()
+                        && paths.iter().all(|p| files.contains(p))
+                });
+                if !self.busy && !self.restarting {
+                    self.cut = None;
+                    self.transfer(paths, self.tab().path.clone(), moving, cx);
+                }
+            }
             Err(e) => self.message = Some(e.to_string()),
         }
         cx.notify();
