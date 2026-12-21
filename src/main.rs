@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod files;
 mod settings;
+mod update;
 mod view;
 
 use files::Tab;
@@ -43,6 +44,7 @@ struct Browser {
     home: PathBuf,
     tabs: Vec<Page>,
     active: usize,
+    previous: Option<usize>,
     serial: u64,
     hidden: bool,
     focus: FocusHandle,
@@ -50,10 +52,13 @@ struct Browser {
     filter: Entity<InputState>,
     editing: bool,
     locations: Vec<(String, PathBuf)>,
+    update: Option<update::Ready>,
+    restarting: bool,
 }
 
 impl Browser {
-    fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(mut paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let path = paths.remove(0);
         let home = std::env::home_dir().unwrap_or_else(|| path.clone());
         let mut locations = vec![("Home".into(), home.clone())];
         if let Some(dirs) = directories::UserDirs::new() {
@@ -129,20 +134,90 @@ impl Browser {
             },
         )
         .detach();
+        let (hidden, dark) = settings::appearance();
+        if let Some(dark) = dark {
+            Theme::change(
+                if dark {
+                    ThemeMode::Dark
+                } else {
+                    ThemeMode::Light
+                },
+                Some(window),
+                cx,
+            );
+        }
         let mut browser = Self {
             home,
             tabs: vec![Page::new(path)],
             active: 0,
+            previous: None,
             serial: 0,
-            hidden: true,
+            hidden,
             focus,
             address,
             filter,
             editing: false,
             locations,
+            update: None,
+            restarting: false,
         };
         browser.reload(cx);
+        for path in paths {
+            browser.tabs.push(Page::new(path));
+            browser.active = browser.tabs.len() - 1;
+            browser.reload(cx);
+        }
+        browser.active = 0;
+        cx.spawn(async move |weak, cx| {
+            loop {
+                let result = cx
+                    .background_executor()
+                    .spawn(async { update::check() })
+                    .await;
+                if let Ok(Some(ready)) = result {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.update = Some(ready);
+                        cx.notify();
+                    });
+                    break;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(6 * 3600))
+                    .await;
+                if weak.upgrade().is_none() {
+                    break;
+                }
+            }
+        })
+        .detach();
         browser
+    }
+    fn restart(&mut self, cx: &mut Context<Self>) {
+        if self.editing || self.tabs.iter().any(|page| page.tab.loading) {
+            return;
+        }
+        let Some(ready) = self.update.take() else {
+            return;
+        };
+        self.restarting = true;
+        let mut paths: Vec<_> = self.tabs.iter().map(|p| p.tab.path.clone()).collect();
+        paths.rotate_left(self.active);
+        cx.spawn(async move |weak, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { ready.restart(paths) })
+                .await;
+            let _ = weak.update(cx, |this, cx| match result {
+                Ok(()) => cx.quit(),
+                Err(error) => {
+                    this.restarting = false;
+                    this.current().error = Some(format!("Update failed: {error}"));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
     }
     fn tab(&self) -> &Tab {
         &self.tabs[self.active].tab
@@ -252,6 +327,7 @@ impl Browser {
         }
     }
     fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.previous = Some(self.active);
         self.tabs.push(Page::new(self.tab().path.clone()));
         self.active = self.tabs.len() - 1;
         self.reset_view(window, cx);
@@ -263,8 +339,16 @@ impl Browser {
             return;
         }
         self.tabs.remove(i);
-        if i < self.active || self.active == self.tabs.len() {
-            self.active -= 1;
+        let previous = self
+            .previous
+            .take()
+            .filter(|&p| p != i)
+            .map(|p| p - usize::from(p > i));
+        if self.active == i {
+            self.active = previous.unwrap_or_else(|| i.min(self.tabs.len() - 1));
+        } else {
+            self.active -= usize::from(i < self.active);
+            self.previous = previous;
         }
         self.reset_view(window, cx);
     }
@@ -322,6 +406,7 @@ impl Browser {
     }
     fn toggle_hidden(&mut self, cx: &mut Context<Self>) {
         self.hidden = !self.hidden;
+        settings::remember(self.hidden, Theme::global(cx).is_dark(), cx);
         for page in &mut self.tabs {
             page.tab.rebuild(self.hidden);
         }
@@ -340,6 +425,7 @@ impl Browser {
             ThemeMode::Dark
         };
         Theme::change(mode, Some(window), cx);
+        settings::remember(self.hidden, mode.is_dark(), cx);
         cx.notify();
     }
 }
@@ -348,12 +434,14 @@ fn main() {
     velopack::VelopackApp::build()
         .set_auto_apply_on_startup(false)
         .run();
-    let path = std::env::args_os()
+    let mut paths: Vec<_> = std::env::args_os()
         .skip(1)
-        .find(|p| !p.to_string_lossy().starts_with('-'))
-        .and_then(|path| std::path::absolute(path).ok())
-        .or_else(std::env::home_dir)
-        .expect("No home directory");
+        .filter(|p| !p.to_string_lossy().starts_with('-'))
+        .filter_map(|path| std::path::absolute(path).ok())
+        .collect();
+    if paths.is_empty() {
+        paths.push(std::env::home_dir().expect("No home directory"));
+    }
     gpui_kit::application()
         .with_assets(assets::Assets)
         .run(move |cx| {
@@ -377,7 +465,7 @@ fn main() {
                     ..Default::default()
                 },
                 cx,
-                move |window, cx| cx.new(|cx| Browser::new(path, window, cx)),
+                move |window, cx| cx.new(|cx| Browser::new(paths, window, cx)),
             )
             .detach_and_log_err(cx);
             cx.activate(true);

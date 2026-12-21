@@ -73,16 +73,22 @@ pub fn scan(
             modified: meta.and_then(|m| m.modified().ok()),
         });
         if entries.len() == 128 {
-            preview(entries.clone());
+            let mut early = entries.clone();
+            sort_entries(&mut early);
+            preview(early);
         }
     }
+    sort_entries(&mut entries);
+    Ok(entries)
+}
+
+fn sort_entries(entries: &mut [Entry]) {
     entries.sort_unstable_by(|a, b| {
         b.directory
             .cmp(&a.directory)
             .then_with(|| a.key.cmp(&b.key))
             .then_with(|| a.path.cmp(&b.path))
     });
-    Ok(entries)
 }
 
 pub struct Tab {

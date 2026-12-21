@@ -72,3 +72,46 @@ pub fn bind(cx: &mut App) {
     bind("quit", "cmd-q", "alt-f4", Box::new(Quit));
     cx.on_action(|_: &Quit, cx| cx.quit());
 }
+
+pub fn appearance() -> (bool, Option<bool>) {
+    let config = folder()
+        .and_then(|d| std::fs::read(d.join("appearance.json")).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .unwrap_or_default();
+    (
+        config["hidden"].as_bool().unwrap_or(true),
+        config["dark"].as_bool(),
+    )
+}
+
+pub fn remember(hidden: bool, dark: bool, cx: &App) {
+    // Serialize writes so fast successive toggles can't restore an older choice.
+    static GENERATION: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+    let Ok(mut generation) = GENERATION.lock() else {
+        return;
+    };
+    *generation += 1;
+    let id = *generation;
+    drop(generation);
+    cx.background_executor()
+        .spawn(async move {
+            let Some(dir) = folder() else { return };
+            if std::fs::create_dir_all(&dir).is_err() {
+                return;
+            }
+            let Ok(file) = tempfile::NamedTempFile::new_in(&dir) else {
+                return;
+            };
+            if serde_json::to_writer(&file, &serde_json::json!({"hidden":hidden,"dark":dark}))
+                .is_err()
+            {
+                return;
+            }
+            if let Ok(generation) = GENERATION.lock()
+                && *generation == id
+            {
+                let _ = file.persist(dir.join("appearance.json"));
+            }
+        })
+        .detach();
+}

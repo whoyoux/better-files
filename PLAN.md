@@ -15,7 +15,7 @@ English is the source language for code, issues, docs, commits, release notes an
 ### Decisions
 
 - Build for Apple Silicon macOS and Windows x64. Keep native Command shortcuts on Mac, Control on Windows and allow user overrides. Use Explorer selection and activation semantics.
-- Use `dev.whxx.betterfiles` for the application identifier and `BetterFiles` for Velopack. Keep update keys separate from other apps.
+- Use `dev.whxx.betterfiles` for both the application identifier and Velopack package ID. Keep update keys separate from other apps.
 - Use original artwork and keep third-party notices. The [SwiftUI browser](https://github.com/opencoredev/better-files) and [Android app](https://github.com/aipdv/better-files) with similar names are unrelated. Review potential confusion and trademarks before binary distribution.
 - Ship one Clarity details pane with Light and Dark palettes. No Git integration or split panes in v1.
 
@@ -62,7 +62,7 @@ One Cargo workspace, one desktop process and packaging scripts. Start with modul
 | `crates/fs` | Bounded scan workers, metadata queue, watch reconciliation, directory snapshots, transfer jobs and cancellation |
 | `crates/platform` | macOS and Windows adapters for native file operations, clipboard formats, file identity, icons, app launching, volumes and system appearance |
 | `crates/update` | Release discovery, verification, staging, Velopack adapter, restart and recovery |
-| `xtask`, `packaging/`, `.github/workflows/` | Reproducible local packaging commands, signing, release assembly and CI |
+| `scripts/`, `.github/workflows/` | Reproducible local packaging commands, signing, release assembly and CI |
 | `assets/`, `locales/`, `docs/` | Original icons, English catalog, decisions, performance results, release runbook and third-party notices |
 
 The app wires concrete services into commands. UI emits intents and renders state. Core defines the values used by filesystem workers and platform adapters. The updater has no access to the file operation queue beyond a readiness signal. Keep user settings in a small versioned file with atomic replacement and a last-known-good copy. Avoid a database for initial browsing.
@@ -100,10 +100,10 @@ A job progresses through planning, conflict resolution, execution and verificati
 
 1. On the MacBook check architecture, Rust, Xcode tools, valid Developer ID Application identity with private key and access to Apple notarization. Confirm a signing route for CI. An Apple developer account alone does not establish that the signing identity is installed. Never commit credentials or request keys in an issue.
 2. Run ordinary pull request builds without signing credentials. Protect release tags and environments. Pin CI actions, build with a lockfile, isolate the signing job from untrusted source and give release write access only to the publisher. Use GitHub-hosted runners for public PRs. Keep the personal Mac off the public runner pool.
-3. For each release tag, validate the semantic version and build macOS and Windows concurrently from the same commit. Package with a shared Rust xtask command. Produce a draft with all required artifacts. Any signing, packaging or smoke failure prevents stable publication.
-4. **macOS** • Use a temporary CI keychain and a dedicated notarization credential. Sign embedded code and updater helpers before the main app with Developer ID Application, hardened runtime, timestamp and minimal entitlements. Submit via notarytool, require Accepted, staple to the app and rebuild the final ZIP. Verify the extracted app and the actual update payload with codesign, stapler and Gatekeeper. Test first launch from a downloaded archive. Distribute the signed app ZIP for a writable Applications location. No unsigned public Mac fallback.
+3. For each release tag, validate the semantic version and build macOS and Windows concurrently from the same commit. Package with Velopack. Assemble the GitHub release on the signing Mac. Produce a draft with all required artifacts. Any signing, packaging or smoke failure prevents stable publication.
+4. **macOS** • Use the local macOS keychain and a dedicated notarization profile. Sign embedded code and updater helpers before the main app with Developer ID Application, hardened runtime, timestamp and minimal entitlements. Submit via notarytool, require Accepted, staple to the app and rebuild the final ZIP. Verify the extracted app and the actual update payload with codesign, stapler and Gatekeeper. Test first launch from a downloaded archive. Distribute the signed app ZIP for a writable Applications location. No unsigned public Mac fallback.
 5. **Windows** • Ship a per-user Velopack Setup.exe and update packages. No Authenticode signing. Explain possible SmartScreen warnings or policy blocks in release notes. Do not instruct users to disable system protections. Test setup, shortcut, update, uninstall and reinstall with a standard account.
-6. Generate channels from final packages. Publish the full update packages, channel indexes, signed update-v1.json and detached signature. Include product ID, version, OS, CPU, artifact names, sizes and SHA-256 digests for every index and payload. Sign the manifest using an established Ed25519 library and a release-only key. Ship trusted public keys in the app and plan rotation with an overlap period.
+6. Generate channels from final packages. Publish the full update packages, channel indexes and detached signatures. Use the channel index as the manifest. Include product ID, version, OS, CPU, filename, size and SHA-256 digest for each package. Sign the manifest using an established Ed25519 library and a release-only key. Ship trusted public keys in the app and plan rotation with an overlap period.
 7. Test a real installed version N to N+1 on both platforms before making the first release stable. Use private fixtures or prerelease assets with an isolated test feed. Verify artifact downloads against the manifest and publish both platforms together. Show the two human downloads first in English release notes. Never mark a prerelease as latest stable.
 
 ### Client behavior

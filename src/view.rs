@@ -340,7 +340,10 @@ impl Browser {
                             })),
                     )
                     .on_click(cx.listener(move |this, _, w, cx| {
-                        this.active = i;
+                        if this.active != i {
+                            this.previous = Some(this.active);
+                            this.active = i;
+                        }
                         this.reset_view(w, cx);
                     })),
             );
@@ -545,6 +548,22 @@ impl Render for Browser {
                     .text_color(c.low)
                     .border_t_1()
                     .border_color(c.line)
+                    .when(self.update.is_some() || self.restarting, |s| {
+                        s.child(
+                            line()
+                                .id("update")
+                                .cursor_pointer()
+                                .text_color(c.ink)
+                                .child(if self.restarting {
+                                    "Restarting…"
+                                } else if self.editing || self.tabs.iter().any(|t| t.tab.loading) {
+                                    "Waiting for tabs…"
+                                } else {
+                                    "Restart and Update"
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
+                        )
+                    })
                     .child(status)
                     .child(div().flex_1())
                     .child(
