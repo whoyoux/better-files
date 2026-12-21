@@ -346,14 +346,17 @@ impl Browser {
                     })),
             );
         }
-        line()
+        let bar = line()
+            .w_full()
+            .min_w_0()
             .h(px(45.))
             .flex_shrink_0()
             .px(px(10.))
             .gap_1()
             .bg(c.chrome)
-            .border_b_1()
-            .border_color(c.line)
+            .when(!cfg!(target_os = "macos"), |s| {
+                s.border_b_1().border_color(c.line)
+            })
             .child(tabs)
             .child(
                 tool("New tab", I::Plus, c)
@@ -375,7 +378,20 @@ impl Browser {
             .child(
                 tool("Change theme", if dark { I::Sun } else { I::Moon }, c)
                     .on_click(cx.listener(|this, _, w, cx| this.theme(w, cx))),
-            )
+            );
+        #[cfg(target_os = "macos")]
+        {
+            gpui_kit::component::TitleBar::new()
+                .h(px(46.))
+                .pl(px(80.))
+                .bg(c.chrome)
+                .border_color(c.line)
+                .child(bar)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            bar
+        }
     }
 }
 impl Render for Browser {

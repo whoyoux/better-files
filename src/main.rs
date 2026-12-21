@@ -461,8 +461,11 @@ fn main() {
                     window_min_size: Some(size(px(720.), px(420.))),
                     titlebar: Some(TitlebarOptions {
                         title: Some("Better Files".into()),
-                        ..Default::default()
+                        appears_transparent: cfg!(target_os = "macos"),
+                        traffic_light_position: cfg!(target_os = "macos")
+                            .then_some(point(px(13.), px(15.))),
                     }),
+                    app_owns_titlebar_drag: cfg!(target_os = "macos"),
                     ..Default::default()
                 },
                 cx,
