@@ -8,6 +8,7 @@ pub fn folder() -> Option<PathBuf> {
 actions!(
     browser,
     [
+        NewFolder,
         SelectItems,
         Address,
         Filter,
@@ -55,6 +56,12 @@ pub fn bind(cx: &mut App) {
             }
         };
     bind("files.select_all", "cmd-a", "ctrl-a", Box::new(SelectItems));
+    bind(
+        "new_folder",
+        "cmd-shift-n",
+        "ctrl-shift-n",
+        Box::new(NewFolder),
+    );
     bind("address", "cmd-l", "ctrl-l", Box::new(Address));
     bind("filter", "cmd-f", "ctrl-f", Box::new(Filter));
     bind("new_tab", "cmd-t", "ctrl-t", Box::new(NewTab));
@@ -77,7 +84,6 @@ pub fn bind(cx: &mut App) {
         Box::new(ToggleTheme),
     );
     bind("quit", "cmd-q", "alt-f4", Box::new(Quit));
-    cx.on_action(|_: &Quit, cx| cx.quit());
 }
 
 pub fn appearance() -> (bool, Option<bool>) {

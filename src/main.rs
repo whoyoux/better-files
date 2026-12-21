@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod commands;
 mod files;
 mod settings;
 mod update;
@@ -51,6 +52,10 @@ struct Browser {
     address: Entity<InputState>,
     filter: Entity<InputState>,
     editing: bool,
+    name: Entity<InputState>,
+    naming: bool,
+    message: Option<String>,
+    busy: bool,
     locations: Vec<(String, PathBuf)>,
     update: Option<update::Ready>,
     restarting: bool,
@@ -86,6 +91,17 @@ impl Browser {
         ));
         let address = cx.new(|cx| InputState::new(window, cx).placeholder("Go to folder"));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter files"));
+        let name = cx.new(|cx| InputState::new(window, cx));
+        cx.subscribe_in(&name, window, |this, _, event, w, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.submit_name(w, cx);
+            }
+        })
+        .detach();
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            weak.upgrade().is_none_or(|e| !e.read(cx).busy)
+        });
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         cx.subscribe_in(
@@ -149,6 +165,10 @@ impl Browser {
             address,
             filter,
             editing: false,
+            name,
+            naming: false,
+            message: None,
+            busy: false,
             locations,
             update: None,
             restarting: false,
@@ -185,7 +205,8 @@ impl Browser {
         browser
     }
     fn restart(&mut self, cx: &mut Context<Self>) {
-        if self.editing || self.tabs.iter().any(|page| page.tab.loading) {
+        if self.busy || self.naming || self.editing || self.tabs.iter().any(|page| page.tab.loading)
+        {
             return;
         }
         let Some(ready) = self.update.take() else {
@@ -219,9 +240,15 @@ impl Browser {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
+        if !self.busy {
+            self.message = None;
+        }
+        self.reload_page(self.active, cx);
+    }
+    fn reload_page(&mut self, index: usize, cx: &mut Context<Self>) {
         self.serial += 1;
         let serial = self.serial;
-        let page = &mut self.tabs[self.active];
+        let page = &mut self.tabs[index];
         page.cancel.store(true, Ordering::Relaxed);
         page.cancel = Arc::default();
         let cancel = page.cancel.clone();
@@ -283,6 +310,7 @@ impl Browser {
         }
     }
     fn reset_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.naming = false;
         self.editing = false;
         self.focus.focus(window, cx);
         let query = self.tab().query.clone();
@@ -340,7 +368,9 @@ impl Browser {
     }
     fn close_tab(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() == 1 {
-            window.remove_window();
+            if !self.busy {
+                window.remove_window();
+            }
             return;
         }
         self.tabs.remove(i);
@@ -358,6 +388,7 @@ impl Browser {
         self.reset_view(window, cx);
     }
     fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.naming = false;
         self.editing = true;
         let path = self.tab().path.to_string_lossy().to_string();
         self.address.update(cx, |input, cx| {

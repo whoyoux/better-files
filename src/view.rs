@@ -66,7 +66,11 @@ fn folder() -> Div {
         )
         .child(div().h(px(12.)).rounded(px(2.)).bg(rgb(0xffc34f)))
 }
-fn tool(label: &'static str, icon: I, c: Colors) -> Stateful<Div> {
+fn tool(
+    label: &'static str,
+    icon: impl gpui_kit::component::IconNamed,
+    c: Colors,
+) -> Stateful<Div> {
     line()
         .id(label)
         .size(px(30.))
@@ -209,6 +213,34 @@ impl Browser {
             );
         }
         rail
+    }
+    fn name_bar(&self, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
+        line()
+            .h(px(51.))
+            .flex_shrink_0()
+            .px_4()
+            .gap_3()
+            .border_b_1()
+            .border_color(c.line)
+            .child(folder())
+            .child("New folder")
+            .child(div().flex_1().child(Input::new(&self.name)))
+            .child(
+                line()
+                    .id("submit")
+                    .cursor_pointer()
+                    .rounded_md()
+                    .px_3()
+                    .h(px(30.))
+                    .bg(c.ink)
+                    .text_color(c.bg)
+                    .child("Create")
+                    .on_click(cx.listener(|this, _, w, cx| this.submit_name(w, cx))),
+            )
+            .child(
+                tool("Cancel", I::Close, c)
+                    .on_click(cx.listener(|this, _, w, cx| this.reset_view(w, cx))),
+            )
     }
     fn toolbar(&self, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tab();
@@ -371,6 +403,10 @@ impl Browser {
             )
             .child(div().flex_1())
             .child(
+                tool("New folder", assets::IconName::FolderPlus, c)
+                    .on_click(cx.listener(|this, _, w, cx| this.begin_name(w, cx))),
+            )
+            .child(
                 tool("Copy path", I::Copy, c).on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
             )
             .child(
@@ -502,22 +538,26 @@ impl Render for Browser {
             .overflow_hidden()
             .child(header)
             .child(content);
-        let status = tab.error.clone().unwrap_or_else(|| {
-            format!(
-                "{count} item{}{}{}",
-                if count == 1 { "" } else { "s" },
-                if tab.loading {
-                    "   ·   Loading…"
-                } else {
-                    ""
-                },
-                if tab.selected.is_empty() {
-                    String::new()
-                } else {
-                    format!("   ·   {} selected", tab.selected.len())
-                }
-            )
-        });
+        let status = self
+            .message
+            .clone()
+            .or_else(|| tab.error.clone())
+            .unwrap_or_else(|| {
+                format!(
+                    "{count} item{}{}{}",
+                    if count == 1 { "" } else { "s" },
+                    if tab.loading {
+                        "   ·   Loading…"
+                    } else {
+                        ""
+                    },
+                    if tab.selected.is_empty() {
+                        String::new()
+                    } else {
+                        format!("   ·   {} selected", tab.selected.len())
+                    }
+                )
+            });
         div()
             .key_context("Browser")
             .size_full()
@@ -527,8 +567,17 @@ impl Render for Browser {
             .bg(c.bg)
             .text_color(c.fg)
             .text_size(px(13.))
+            .on_action(cx.listener(|this, _: &Quit, _, cx| {
+                if !this.busy {
+                    cx.quit();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &NewFolder, w, cx| this.begin_name(w, cx)))
             .on_action(cx.listener(|this, _: &Address, w, cx| this.edit(w, cx)))
             .on_action(cx.listener(|this, _: &Filter, w, cx| {
+                if this.naming {
+                    return;
+                }
                 this.filter.update(cx, |input, cx| {
                     input.focus(w, cx);
                     input.select_all(w, cx);
@@ -545,6 +594,11 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab(this.active, w, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
                 if event.keystroke.key == "escape" {
+                    if this.naming {
+                        this.message = None;
+                        this.reset_view(w, cx);
+                        return;
+                    }
                     if this.focus.is_focused(w) {
                         this.current().select([]);
                     }
@@ -567,7 +621,11 @@ impl Render for Browser {
                 }
             }))
             .child(self.tab_bar(c, dark, cx))
-            .child(self.toolbar(c, cx))
+            .child(if self.naming {
+                self.name_bar(c, cx).into_any_element()
+            } else {
+                self.toolbar(c, cx).into_any_element()
+            })
             .child(
                 line()
                     .flex_1()
@@ -594,7 +652,11 @@ impl Render for Browser {
                                 .text_color(c.ink)
                                 .child(if self.restarting {
                                     "Restarting…"
-                                } else if self.editing || self.tabs.iter().any(|t| t.tab.loading) {
+                                } else if self.busy
+                                    || self.naming
+                                    || self.editing
+                                    || self.tabs.iter().any(|t| t.tab.loading)
+                                {
                                     "Waiting for tabs…"
                                 } else {
                                     "Restart and Update"
@@ -602,7 +664,7 @@ impl Render for Browser {
                                 .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
                         )
                     })
-                    .child(status)
+                    .child(div().truncate().child(status))
                     .child(div().flex_1())
                     .child(
                         div()
