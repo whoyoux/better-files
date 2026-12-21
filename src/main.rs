@@ -116,15 +116,7 @@ impl Browser {
             window,
             |this, input, event, window, cx| match event {
                 InputEvent::Change => {
-                    let query = input.read(cx).value().to_string();
-                    let hidden = this.hidden;
-                    let page = &mut this.tabs[this.active];
-                    if page.tab.query != query {
-                        page.tab.query = query;
-                        page.tab.rebuild(hidden);
-                        page.scroll.scroll_to_item(0, ScrollStrategy::Top);
-                        cx.notify();
-                    }
+                    this.set_filter(input.read(cx).value().to_string(), cx);
                 }
                 InputEvent::PressEnter { .. } => {
                     this.focus.focus(window, cx);
@@ -277,6 +269,15 @@ impl Browser {
         })
         .detach();
         cx.notify();
+    }
+    fn set_filter(&mut self, query: String, cx: &mut Context<Self>) {
+        let page = &mut self.tabs[self.active];
+        if page.tab.query != query {
+            page.tab.query = query;
+            page.tab.rebuild(self.hidden);
+            page.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            cx.notify();
+        }
     }
     fn reset_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editing = false;

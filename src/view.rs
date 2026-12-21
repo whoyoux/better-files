@@ -513,6 +513,8 @@ impl Render for Browser {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
                 if event.keystroke.key == "escape" {
                     if !this.editing {
+                        // Programmatic input edits do not emit InputEvent::Change.
+                        this.set_filter(String::new(), cx);
                         this.filter.update(cx, |s, cx| s.set_value("", w, cx));
                     }
                     this.editing = false;
