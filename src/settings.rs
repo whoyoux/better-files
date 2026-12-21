@@ -1,0 +1,74 @@
+use gpui_kit::*;
+use std::path::PathBuf;
+
+pub fn folder() -> Option<PathBuf> {
+    directories::ProjectDirs::from("dev", "whxx", "betterfiles").map(|d| d.config_dir().to_owned())
+}
+
+actions!(
+    browser,
+    [
+        Address,
+        Filter,
+        NewTab,
+        CloseTab,
+        ToggleHidden,
+        CopyPath,
+        GoBack,
+        GoForward,
+        GoUp,
+        Reload,
+        Quit,
+        ToggleTheme
+    ]
+);
+
+pub fn bind(cx: &mut App) {
+    let config = folder()
+        .and_then(|d| std::fs::read(d.join("keys.json")).ok())
+        .and_then(|bytes| {
+            serde_json::from_slice::<std::collections::BTreeMap<String, String>>(&bytes).ok()
+        })
+        .unwrap_or_default();
+    let mut bind =
+        |name: &str, mac: &'static str, windows: &'static str, action: Box<dyn Action>| {
+            let default = if cfg!(target_os = "macos") {
+                mac
+            } else {
+                windows
+            };
+            let key = config.get(name).map_or(default, String::as_str);
+            let load = |s| KeyBinding::load(s, action.boxed_clone(), None, false, None, cx);
+            if let Ok(binding) = load(key).or_else(|_| load(default)) {
+                cx.bind_keys([binding]);
+            }
+        };
+    bind("address", "cmd-l", "ctrl-l", Box::new(Address));
+    bind("filter", "cmd-f", "ctrl-f", Box::new(Filter));
+    bind("new_tab", "cmd-t", "ctrl-t", Box::new(NewTab));
+    bind("close_tab", "cmd-w", "ctrl-w", Box::new(CloseTab));
+    bind(
+        "hidden",
+        "cmd-shift-.",
+        "ctrl-shift-.",
+        Box::new(ToggleHidden),
+    );
+    bind(
+        "copy_path",
+        "cmd-shift-c",
+        "ctrl-shift-c",
+        Box::new(CopyPath),
+    );
+    bind("back", "cmd-[", "alt-left", Box::new(GoBack));
+    bind("forward", "cmd-]", "alt-right", Box::new(GoForward));
+    bind("up", "cmd-up", "alt-up", Box::new(GoUp));
+    bind("refresh", "cmd-r", "f5", Box::new(Reload));
+    bind(
+        "theme",
+        "cmd-shift-l",
+        "ctrl-shift-l",
+        Box::new(ToggleTheme),
+    );
+    bind("quit", "cmd-q", "alt-f4", Box::new(Quit));
+    cx.on_action(|_: &Quit, cx| cx.quit());
+}

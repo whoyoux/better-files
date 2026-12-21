@@ -1,0 +1,557 @@
+use super::*;
+use chrono::{DateTime, Local};
+use files::Column;
+use gpui_kit::{
+    component::{Icon, IconName as I, Sizable, input::Input, tooltip::Tooltip},
+    prelude::FluentBuilder,
+};
+
+#[derive(Clone, Copy)]
+struct Colors {
+    bg: Rgba,
+    fg: Rgba,
+    chrome: Rgba,
+    rail: Rgba,
+    low: Rgba,
+    line: Rgba,
+    rule: Rgba,
+    ink: Rgba,
+    pick: Rgba,
+    hover: Rgba,
+}
+impl Colors {
+    fn new(dark: bool) -> Self {
+        let [bg, fg, chrome, rail, low, line, rule, ink, pick, hover] = if dark {
+            [
+                0x191e26, 0xf0f4fc, 0x10141b, 0x141922, 0xaab8ca, 0x343f4f, 0x2e3846, 0x8abaff,
+                0x284568, 0x223044,
+            ]
+        } else {
+            [
+                0xffffff, 0x192334, 0xf0f3f8, 0xf6f8fb, 0x566579, 0xd7dfe9, 0xe4e9f0, 0x165bbd,
+                0xddeafd, 0xedf4ff,
+            ]
+        }
+        .map(rgb);
+        Self {
+            bg,
+            fg,
+            chrome,
+            rail,
+            low,
+            line,
+            rule,
+            ink,
+            pick,
+            hover,
+        }
+    }
+}
+fn line() -> Div {
+    div().flex().items_center()
+}
+fn folder() -> Div {
+    div()
+        .w(px(19.))
+        .h(px(15.))
+        .flex_shrink_0()
+        .rounded(px(3.))
+        .bg(rgb(0xea9426))
+        .child(
+            div()
+                .w(px(10.))
+                .h(px(3.))
+                .rounded_t(px(2.))
+                .bg(rgb(0xea9426)),
+        )
+        .child(div().h(px(12.)).rounded(px(2.)).bg(rgb(0xffc34f)))
+}
+fn tool(label: &'static str, icon: I, c: Colors) -> Stateful<Div> {
+    line()
+        .id(label)
+        .size(px(30.))
+        .justify_center()
+        .rounded_md()
+        .cursor_pointer()
+        .hover(move |s| s.bg(c.pick))
+        .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+        .child(Icon::new(icon).size(px(16.)))
+}
+fn cell(col: Column) -> Div {
+    let base = line().px(px(12.)).overflow_hidden();
+    match col {
+        Column::Name => base.flex_1().min_w_0(),
+        Column::Modified => base.w(px(166.)),
+        Column::Kind => base.w(px(88.)),
+        Column::Size => base.w(px(102.)).justify_end(),
+    }
+}
+impl Browser {
+    fn row(&self, i: usize, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab = self.tab();
+        let entry = tab.row(i);
+        let path = entry.path.clone();
+        let selected = tab.selected.as_ref() == Some(&path);
+        let boundary = i > 0 && !entry.directory && tab.row(i - 1).directory;
+        let name = cell(Column::Name)
+            .gap(px(10.))
+            .text_color(c.fg)
+            .when(entry.hidden, |s| s.text_color(c.low))
+            .child(if entry.directory {
+                folder().into_any_element()
+            } else {
+                let color = match entry.kind.as_str() {
+                    "RS" | "JS" | "TOML" => 0xe08e39,
+                    "MD" | "TXT" | "DOCX" => 0x438bed,
+                    "PNG" | "SVG" | "JPG" => 0x986cda,
+                    "JSON" | "YML" => 0x25a879,
+                    _ => 0x8394ae,
+                };
+                line()
+                    .w(px(19.))
+                    .justify_center()
+                    .child(Icon::new(I::FileText).size(px(17.)).text_color(rgb(color)))
+                    .into_any_element()
+            })
+            .child(div().truncate().child(entry.name.clone()))
+            .when(entry.link, |s| {
+                s.child(Icon::new(I::ExternalLink).size(px(12.)))
+            });
+        let date = entry
+            .modified
+            .map(|m| {
+                DateTime::<Local>::from(m)
+                    .format("%d %b %Y  %H:%M")
+                    .to_string()
+            })
+            .unwrap_or("—".into());
+        line()
+            .id(("row", i))
+            .w_full()
+            .h(px(36.))
+            .border_b_1()
+            .border_color(c.rule)
+            .when(boundary, |s| s.border_t_1().border_color(c.line))
+            .text_color(c.low)
+            .when(selected, |s| s.bg(c.pick))
+            .when(!selected, |s| s.hover(move |s| s.bg(c.hover)))
+            .child(name)
+            .child(cell(Column::Modified).child(date))
+            .child(cell(Column::Kind).child(div().truncate().child(entry.kind.clone())))
+            .child(cell(Column::Size).child(entry.size.map(files::bytes).unwrap_or("—".into())))
+            .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
+                this.focus.focus(w, cx);
+                this.current().selected = Some(path.clone());
+                if event.click_count() == 2 {
+                    this.open(w, cx);
+                }
+                cx.notify();
+            }))
+    }
+
+    fn sidebar(&self, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = |text: &'static str| {
+            div()
+                .mt(px(12.))
+                .mb(px(6.))
+                .px(px(10.))
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(c.low)
+                .child(text)
+        };
+        let mut rail = div()
+            .w(px(182.))
+            .h_full()
+            .flex_shrink_0()
+            .bg(c.rail)
+            .border_r_1()
+            .border_color(c.line)
+            .p(px(8.))
+            .child(title("FAVORITES"));
+        for (i, (label, path)) in self.locations.iter().enumerate() {
+            if i == 5 {
+                rail = rail
+                    .child(div().mt_4().border_t_1().border_color(c.line))
+                    .child(title("LOCATIONS"));
+            }
+            let icon = match label.as_str() {
+                "Home" => I::User,
+                "Desktop" => I::LayoutDashboard,
+                "Downloads" => I::ArrowDown,
+                "Documents" => I::FileText,
+                "Applications" => I::Frame,
+                "Macintosh HD" | "System drive" => I::HardDrive,
+                "Volumes" => I::Network,
+                _ => I::Folder,
+            };
+            let path = path.clone();
+            rail = rail.child(
+                line()
+                    .id(("location", i))
+                    .rounded_md()
+                    .gap(px(9.))
+                    .h(px(33.))
+                    .px(px(10.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(c.hover))
+                    .when(path == self.tab().path, |s| s.bg(c.pick).text_color(c.ink))
+                    .child(Icon::new(icon).size(px(16.)).text_color(c.ink))
+                    .child(label.clone())
+                    .on_click(
+                        cx.listener(move |this, _, w, cx| this.navigate(path.clone(), w, cx)),
+                    ),
+            );
+        }
+        rail
+    }
+    fn toolbar(&self, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab = self.tab();
+        let mut crumbs = line()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .h(px(32.))
+            .rounded_md()
+            .px_1()
+            .border_1()
+            .border_color(c.line)
+            .bg(c.bg);
+        for (i, path) in tab
+            .path
+            .ancestors()
+            .take(4)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .enumerate()
+        {
+            let path = path.to_owned();
+            let name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
+                .to_string();
+            crumbs = crumbs
+                .when(i > 0, |s| {
+                    s.child(Icon::new(I::ChevronRight).size(px(13.)).text_color(c.low))
+                })
+                .child(
+                    line()
+                        .id(("crumb", i))
+                        .h(px(24.))
+                        .min_w_0()
+                        .rounded_sm()
+                        .px_1()
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(c.pick))
+                        .child(div().truncate().child(name))
+                        .on_click(
+                            cx.listener(move |this, _, w, cx| this.navigate(path.clone(), w, cx)),
+                        ),
+                );
+        }
+        crumbs = crumbs.child(
+            div()
+                .id("edit")
+                .flex_1()
+                .min_w(px(15.))
+                .h_full()
+                .cursor_text()
+                .on_click(cx.listener(|this, _, w, cx| this.edit(w, cx))),
+        );
+        line()
+            .h(px(51.))
+            .flex_shrink_0()
+            .px(px(10.))
+            .gap(px(4.))
+            .border_b_1()
+            .border_color(c.line)
+            .child(
+                tool("Back", I::ArrowLeft, c)
+                    .when(tab.back.is_empty(), |s| s.opacity(0.35))
+                    .on_click(cx.listener(|this, _, w, cx| this.back(false, w, cx))),
+            )
+            .child(
+                tool("Forward", I::ArrowRight, c)
+                    .when(tab.forward.is_empty(), |s| s.opacity(0.35))
+                    .on_click(cx.listener(|this, _, w, cx| this.back(true, w, cx))),
+            )
+            .child(
+                tool("Parent folder", I::ArrowUp, c)
+                    .on_click(cx.listener(|this, _, w, cx| this.up(w, cx))),
+            )
+            .child(
+                tool("Refresh", I::RefreshCw, c)
+                    .mr_1()
+                    .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
+            )
+            .child(if self.editing {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&self.address))
+                    .into_any_element()
+            } else {
+                crumbs.into_any_element()
+            })
+            .child(
+                div().ml_1().w(px(186.)).child(
+                    Input::new(&self.filter)
+                        .prefix(Icon::new(I::Search).small())
+                        .cleanable(true),
+                ),
+            )
+    }
+    fn tab_bar(&self, c: Colors, dark: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut tabs = line().id("tabs").overflow_x_scroll().min_w_0().gap_1();
+        for (i, page) in self.tabs.iter().enumerate() {
+            let path = &page.tab.path;
+            let name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
+                .to_string();
+            tabs = tabs.child(
+                line()
+                    .id(("tab", i))
+                    .gap_2()
+                    .px_2()
+                    .h(px(31.))
+                    .w(px(155.))
+                    .flex_shrink_0()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(i == self.active, |s| s.bg(c.bg).shadow_sm())
+                    .when(i != self.active, |s| s.hover(move |s| s.bg(c.hover)))
+                    .child(folder())
+                    .child(div().flex_1().truncate().child(name))
+                    .child(
+                        line()
+                            .id(("close", i))
+                            .size(px(18.))
+                            .rounded_sm()
+                            .justify_center()
+                            .hover(move |s| s.bg(c.pick))
+                            .child(Icon::new(I::Close).size(px(12.)))
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                cx.stop_propagation();
+                                this.close_tab(i, w, cx);
+                            })),
+                    )
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.active = i;
+                        this.reset_view(w, cx);
+                    })),
+            );
+        }
+        line()
+            .h(px(45.))
+            .flex_shrink_0()
+            .px(px(10.))
+            .gap_1()
+            .bg(c.chrome)
+            .border_b_1()
+            .border_color(c.line)
+            .child(tabs)
+            .child(
+                tool("New tab", I::Plus, c)
+                    .on_click(cx.listener(|this, _, w, cx| this.new_tab(w, cx))),
+            )
+            .child(div().flex_1())
+            .child(
+                tool("Copy path", I::Copy, c).on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
+            )
+            .child(
+                tool(
+                    "Toggle hidden files",
+                    if self.hidden { I::Eye } else { I::EyeOff },
+                    c,
+                )
+                .when(self.hidden, |s| s.text_color(c.ink))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_hidden(cx))),
+            )
+            .child(
+                tool("Change theme", if dark { I::Sun } else { I::Moon }, c)
+                    .on_click(cx.listener(|this, _, w, cx| this.theme(w, cx))),
+            )
+    }
+}
+impl Render for Browser {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dark = Theme::global(cx).is_dark();
+        let c = Colors::new(dark);
+        let tab = self.tab();
+        let mut header = line()
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .h(px(32.))
+            .flex_shrink_0()
+            .bg(c.rail)
+            .text_color(c.low)
+            .border_b_1()
+            .border_color(c.line);
+        for (name, col) in [
+            ("Name", Column::Name),
+            ("Modified", Column::Modified),
+            ("Type", Column::Kind),
+            ("Size", Column::Size),
+        ] {
+            header = header.child(
+                cell(col)
+                    .id(name)
+                    .h_full()
+                    .gap_1()
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(c.hover))
+                    .child(name)
+                    .when(col == tab.column, |s| {
+                        s.text_color(c.ink).child(
+                            Icon::new(if tab.descending {
+                                I::ArrowDown
+                            } else {
+                                I::ArrowUp
+                            })
+                            .size(px(13.)),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let hidden = this.hidden;
+                        let t = this.current();
+                        t.descending = col == t.column && !t.descending;
+                        t.column = col;
+                        t.rebuild(hidden);
+                        cx.notify();
+                    })),
+            );
+        }
+        let count = tab.visible.len();
+        let content = if count == 0 {
+            let msg = if tab.loading {
+                "Loading…"
+            } else if tab.error.is_some() {
+                "Cannot read this folder"
+            } else if tab.entries.is_empty() {
+                "This folder is empty"
+            } else {
+                "No matching files"
+            };
+            line()
+                .flex_1()
+                .justify_center()
+                .text_color(c.low)
+                .child(msg)
+                .into_any_element()
+        } else {
+            uniform_list(
+                "files",
+                count,
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .map(|i| this.row(i, c, cx).into_any_element())
+                        .collect()
+                }),
+            )
+            .track_scroll(&self.tabs[self.active].scroll)
+            .size_full()
+            .into_any_element()
+        };
+        let details = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .child(header)
+            .child(content);
+        let status = tab.error.clone().unwrap_or_else(|| {
+            format!(
+                "{count} item{}{}{}",
+                if count == 1 { "" } else { "s" },
+                if tab.loading {
+                    "   ·   Loading…"
+                } else {
+                    ""
+                },
+                if tab.selected.is_some() {
+                    "   ·   1 selected"
+                } else {
+                    ""
+                }
+            )
+        });
+        div()
+            .track_focus(&self.focus)
+            .key_context("Browser")
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(c.bg)
+            .text_color(c.fg)
+            .text_size(px(13.))
+            .on_action(cx.listener(|this, _: &Address, w, cx| this.edit(w, cx)))
+            .on_action(cx.listener(|this, _: &Filter, w, cx| {
+                this.filter.update(cx, |input, cx| {
+                    input.focus(w, cx);
+                    input.select_all(w, cx);
+                })
+            }))
+            .on_action(cx.listener(|this, _: &ToggleHidden, _, cx| this.toggle_hidden(cx)))
+            .on_action(cx.listener(|this, _: &ToggleTheme, w, cx| this.theme(w, cx)))
+            .on_action(cx.listener(|this, _: &CopyPath, _, cx| this.copy(cx)))
+            .on_action(cx.listener(|this, _: &Reload, _, cx| this.reload(cx)))
+            .on_action(cx.listener(|this, _: &GoUp, w, cx| this.up(w, cx)))
+            .on_action(cx.listener(|this, _: &GoBack, w, cx| this.back(false, w, cx)))
+            .on_action(cx.listener(|this, _: &GoForward, w, cx| this.back(true, w, cx)))
+            .on_action(cx.listener(|this, _: &NewTab, w, cx| this.new_tab(w, cx)))
+            .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab(this.active, w, cx)))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
+                if event.keystroke.key == "escape" {
+                    if !this.editing {
+                        this.filter.update(cx, |s, cx| s.set_value("", w, cx));
+                    }
+                    this.editing = false;
+                    this.focus.focus(w, cx);
+                    cx.notify();
+                } else if this.focus.is_focused(w) {
+                    match event.keystroke.key.as_str() {
+                        "down" => this.step(false, cx),
+                        "up" => this.step(true, cx),
+                        "enter" => this.open(w, cx),
+                        "backspace" => this.up(w, cx),
+                        _ => {}
+                    }
+                }
+            }))
+            .child(self.tab_bar(c, dark, cx))
+            .child(self.toolbar(c, cx))
+            .child(
+                line()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.sidebar(c, cx))
+                    .child(details),
+            )
+            .child(
+                line()
+                    .h(px(28.))
+                    .flex_shrink_0()
+                    .bg(c.rail)
+                    .px(px(14.))
+                    .gap_3()
+                    .text_size(px(12.))
+                    .text_color(c.low)
+                    .border_t_1()
+                    .border_color(c.line)
+                    .child(status)
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .truncate()
+                            .child(tab.path.to_string_lossy().to_string()),
+                    ),
+            )
+    }
+}
