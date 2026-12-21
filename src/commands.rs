@@ -7,6 +7,69 @@ pub(super) enum NameAction {
 }
 
 impl Browser {
+    pub(super) fn selected_files(&self) -> Vec<(PathBuf, bool)> {
+        let tab = self.tab();
+        tab.entries
+            .iter()
+            .filter(|e| tab.selected.contains(&e.path))
+            .map(|e| (e.path.clone(), e.directory))
+            .collect()
+    }
+    pub(super) fn copy_items(&mut self, cx: &mut Context<Self>) {
+        let files = self.selected_files();
+        if files.is_empty() {
+            return;
+        }
+        self.message = Some(match clipboard::write(&files) {
+            Ok(()) => format!("Copied {} to clipboard", files.len()),
+            Err(e) => e.to_string(),
+        });
+        cx.notify();
+    }
+    pub(super) fn paste(&mut self, cx: &mut Context<Self>) {
+        let sequence = clipboard::sequence();
+        match clipboard::read() {
+            Ok(paths) if paths.is_empty() => {
+                self.message = Some("No files on the clipboard".into())
+            }
+            Ok(_) if sequence != clipboard::sequence() => {
+                self.message = Some("Clipboard changed, paste again".into())
+            }
+            Ok(paths) => self.transfer(paths, self.tab().path.clone(), false, cx),
+            Err(e) => self.message = Some(e.to_string()),
+        }
+        cx.notify();
+    }
+    pub(super) fn transfer(
+        &mut self,
+        paths: Vec<PathBuf>,
+        destination: PathBuf,
+        moving: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || self.restarting || paths.is_empty() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel_transfer = Some(cancel.clone());
+        let mut folders = vec![destination.clone()];
+        if moving {
+            for path in &paths {
+                if let Some(parent) = path.parent()
+                    && !folders.iter().any(|p| p == parent)
+                {
+                    folders.push(parent.to_owned());
+                }
+            }
+        }
+        self.run_job(
+            if moving { "Moving…" } else { "Copying…" },
+            folders,
+            move || transfer::transfer(&paths, &destination, moving, &cancel),
+            cx,
+        );
+    }
+
     pub(super) fn trash(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let selection = &self.tab().selected;
         if selection.is_empty() || self.busy || self.restarting {
@@ -156,6 +219,7 @@ impl Browser {
             let result = worker.await;
             let _ = weak.update(cx, |this, cx| {
                 this.busy = false;
+                this.cancel_transfer = None;
                 this.message = result.as_ref().err().map(|e| format!("{e:#}"));
                 for i in 0..this.tabs.len() {
                     let tab = &mut this.tabs[i].tab;

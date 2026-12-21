@@ -1,8 +1,10 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod clipboard;
 mod commands;
 mod files;
 mod rename;
 mod settings;
+mod transfer;
 use commands::NameAction;
 mod update;
 mod view;
@@ -57,6 +59,7 @@ struct Browser {
     name: Entity<InputState>,
     naming: Option<NameAction>,
     message: Option<String>,
+    cancel_transfer: Option<Arc<AtomicBool>>,
     busy: bool,
     locations: Vec<(String, PathBuf)>,
     update: Option<update::Ready>,
@@ -170,6 +173,7 @@ impl Browser {
             name,
             naming: None,
             message: None,
+            cancel_transfer: None,
             busy: false,
             locations,
             update: None,

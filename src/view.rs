@@ -530,6 +530,8 @@ impl Render for Browser {
             .id("details")
             .track_focus(&self.focus)
             .key_context("FileList")
+            .on_action(cx.listener(|this, _: &PasteItems, _w, cx| this.paste(cx)))
+            .on_action(cx.listener(|this, _: &CopyItems, _w, cx| this.copy_items(cx)))
             .on_action(cx.listener(|this, _: &TrashItems, w, cx| this.trash(w, cx)))
             .on_action(cx.listener(|this, _: &RenameItem, w, cx| this.rename_selected(w, cx)))
             .on_action(cx.listener(|this, _: &SelectItems, _, cx| {
@@ -680,6 +682,16 @@ impl Render for Browser {
                         )
                     })
                     .child(div().truncate().child(status))
+                    .when_some(self.cancel_transfer.clone(), |s, cancel| {
+                        s.child(
+                            line()
+                                .id("cancel-transfer")
+                                .text_color(c.ink)
+                                .cursor_pointer()
+                                .child("Cancel")
+                                .on_click(move |_, _, _| cancel.store(true, Ordering::Relaxed)),
+                        )
+                    })
                     .child(div().flex_1())
                     .child(
                         div()
