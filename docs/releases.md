@@ -1,24 +1,25 @@
 # Release guide
 
-GitHub Actions runs the complete release on hosted runners. A version tag builds, tests, signs, notarizes and publishes the release. The developer Mac can be offline after the tag reaches GitHub.
+GitHub Actions builds, tests, signs, notarizes, tags and publishes a production release on hosted runners. The developer Mac can be offline once the run starts.
 
 ## Publish a stable version
 
-1. Set the same new stable version in Cargo.toml and Cargo.lock and push the reviewed changes to `main`.
-2. Run **Native checks and releases** manually on `main` to rehearse the signed build. Download the `verified-release` artifact for installation tests. Manual runs never publish.
-3. Tag the tested commit with a lightweight tag matching Cargo.toml, such as `v0.2.1`, and push that tag. Use a new version for each public build.
-4. Check the [workflow](../.github/workflows/check.yml) and [GitHub Releases](https://github.com/whoyoux/better-files/releases). The publish job creates a draft, checks all eight uploaded files against their SHA-256 digests and marks the release as latest. If an upload fails, inspect the draft before retrying.
+1. Set the same new stable version in Cargo.toml and Cargo.lock. Optionally add release notes in `docs/releases/VERSION.md`. Push the reviewed commit to `main`.
+2. Select **Run workflow** in [Native checks and releases](https://github.com/whoyoux/better-files/actions/workflows/check.yml) on `main`. Enter the version without the leading `v`, for example `1.0.0`. This is a public release.
+3. After the native checks and signing succeed, the workflow creates the lightweight tag on the exact built commit. It verifies all eight draft assets against their SHA-256 digests before marking the release as latest. It never moves an existing tag. If an upload fails, inspect the draft before retrying.
+
+A push of a matching lightweight version tag also starts a production release. Choose one trigger per version. Regular pushes to main and pull requests run checks without publishing.
 
 | Stage | What runs |
 | --- | --- |
 | Native checks | Windows x64 and Apple Silicon run formatting, compilation, tests and Clippy. Windows embeds the taskbar icon, verifies it loads and builds the unsigned installer. |
 | Signing | A fresh macOS runner checks the source commit, imports the Developer ID certificate into a temporary Keychain, signs the app, submits it to Apple's notary service through Velopack and checks the stapled ticket and Gatekeeper assessment. |
 | Update verification | The runner compares the installers with their update packages, checks each package identity, version, size and digest, then signs and verifies both channel indexes. |
-| Publication | A separate job with repository write access publishes only the verified assets on a tag push. It receives no signing secrets. |
+| Publication | A separate job with repository write access tags the verified commit when needed and publishes the verified assets. It receives no signing secrets. |
 
 ## Signing credentials
 
-The GitHub environment `production` allows `main` and version tags matching `v*`. Pull requests and regular pushes to main run without signing credentials. The signing job requires the tagged commit to be on main. Only the signing steps receive secrets.
+The GitHub environment `production` allows `main` and version tags matching `v*`. Pull requests and regular pushes to main run without signing credentials. The signing job requires the release commit to be on main. Only the signing steps receive secrets.
 
 | Environment secret | Purpose |
 | --- | --- |

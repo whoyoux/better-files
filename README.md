@@ -76,6 +76,6 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-See the [initial scan measurements](docs/performance.md). Pushing a stable version tag runs the [release workflow](docs/releases.md) on GitHub Actions. Windows installers are unsigned.
+See the [initial scan measurements](docs/performance.md). The [production workflow](docs/releases.md) creates the version tag and publishes the verified downloads on GitHub Releases. Windows installers are unsigned.
 
 [MIT](LICENSE) · [Lucide notices](assets/LICENSE-LUCIDE) · Application and package ID `dev.whxx.betterfiles`
