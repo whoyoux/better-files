@@ -92,7 +92,6 @@ impl Browser {
         let entry = tab.row(i);
         let path = entry.path.clone();
         let selected = tab.selected.as_ref() == Some(&path);
-        let boundary = i > 0 && !entry.directory && tab.row(i - 1).directory;
         let name = cell(Column::Name)
             .gap(px(10.))
             .text_color(c.fg)
@@ -131,7 +130,6 @@ impl Browser {
             .h(px(36.))
             .border_b_1()
             .border_color(c.rule)
-            .when(boundary, |s| s.border_t_1().border_color(c.line))
             .text_color(c.low)
             .when(selected, |s| s.bg(c.pick))
             .when(!selected, |s| s.hover(move |s| s.bg(c.hover)))
