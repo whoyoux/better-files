@@ -45,6 +45,10 @@ The default build creates a Developer ID signed local preview with Hardened Runt
 
 CI runs checks on both platforms and packages the unsigned Windows x64 installer on pushes to main and version tags. To check a downloaded Windows artifact together with the local Mac build, run `python3 scripts/release.py --windows path/to/windows-x64`.
 
+## The included ffmpeg
+
+`scripts/ffmpeg.sh` builds ffmpeg and its libraries from pinned sources, without GPL parts. CI keeps the result in its cache until the script changes, so only the first run after a change takes longer. A local package needs `target/ffmpeg/ffmpeg` from that script. The macOS package must hold no loose text files beside the programs: their signatures live in extended attributes, which an update would lose.
+
 ## Client behavior
 
 The packaged app checks the latest stable GitHub release on startup and every six hours. It authenticates the exact bytes of `releases.<channel>.json` using the corresponding detached `.sig` before parsing. The sole full package must target the running product and architecture and have a newer stable version. The download URL includes the version tag. The client checks size and SHA-256 before staging, after staging and again before restart.

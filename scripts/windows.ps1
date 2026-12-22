@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $version = (Get-Content Cargo.toml | Select-String '^version = "([^"]+)"').Matches.Groups[1].Value
 if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag/version mismatch' }
 $dir = New-Item -ItemType Directory -Path "target/stage-$([guid]::NewGuid())"
-Copy-Item target/release/better-files.exe $dir
+Copy-Item target/release/better-files.exe, target/ffmpeg/ffmpeg.exe $dir
 # GPUI loads resource 1 from the application exe. Check it before packaging.
 Add-Type -TypeDefinition @'
 using System;
