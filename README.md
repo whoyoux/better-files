@@ -15,7 +15,7 @@ View full size in [Clarity Light](docs/better-files-0.2.0-light.png) or [Clarity
 
 ## Working with files
 
-Browse local folders, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Scrollbars stay visible whenever a list is longer than the window. Filesystem scans run in the background. The virtual list renders the visible rows. Appearance and hidden-file visibility persist across launches.
+Browse local folders, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Scrollbars stay visible whenever a list is longer than the window. Filesystem scans run in the background. The virtual list renders the visible rows. Drag a column edge or the sidebar edge to resize it. Open tabs, widths, appearance and hidden-file visibility persist across launches.
 
 On Windows, **Drives** lists drive letters, including mapped network drives, and volumes mounted in folders. The list refreshes in the background while the window is active. Press **F5** to refresh drive names and paths immediately.
 

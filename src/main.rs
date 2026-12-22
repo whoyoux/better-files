@@ -17,6 +17,7 @@ use commands::NameAction;
 mod update;
 mod view;
 mod watch;
+mod widths;
 
 use files::Tab;
 use gpui_kit::{
@@ -77,6 +78,13 @@ struct Browser {
     transfer: Option<Arc<transfer::Control>>,
     watcher: Option<watch::Watcher>,
     info: Option<info::Info>,
+    widths: widths::Widths,
+    /// Widths as drawn in the current window.
+    fitted: widths::Widths,
+    name_width: f32,
+    resize: Option<widths::Resize>,
+    /// Tabs and active index as last saved.
+    session: (Vec<PathBuf>, usize),
     undo: Vec<jobs::Undo>,
     /// The status message that Undo belongs to.
     undo_offer: Option<String>,
@@ -90,7 +98,12 @@ struct Browser {
 }
 
 impl Browser {
-    fn new(mut paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        mut paths: Vec<PathBuf>,
+        active: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let path = paths.remove(0);
         let home = std::env::home_dir().unwrap_or_else(|| path.clone());
         let mut favorites = vec![("Home".into(), home.clone())];
@@ -167,8 +180,8 @@ impl Browser {
             },
         )
         .detach();
-        let (hidden, dark) = settings::appearance();
-        if let Some(dark) = dark {
+        let saved = settings::appearance();
+        if let Some(dark) = saved.dark {
             Theme::change(
                 if dark {
                     ThemeMode::Dark
@@ -185,7 +198,7 @@ impl Browser {
             active: 0,
             previous: None,
             serial: 0,
-            hidden,
+            hidden: saved.hidden,
             focus,
             marquee: None,
             drag: None,
@@ -202,6 +215,11 @@ impl Browser {
             transfer: None,
             watcher: None,
             info: None,
+            widths: saved.widths.unwrap_or(widths::DEFAULT),
+            fitted: widths::DEFAULT,
+            name_width: 0.,
+            resize: None,
+            session: Default::default(),
             undo: Vec::new(),
             undo_offer: None,
             busy: false,
@@ -221,7 +239,8 @@ impl Browser {
             browser.active = browser.tabs.len() - 1;
             browser.reload(cx);
         }
-        browser.active = 0;
+        browser.active = active;
+        browser.save_session(cx);
         cx.spawn(async move |weak, cx| {
             loop {
                 let result = cx
@@ -386,6 +405,29 @@ impl Browser {
         .detach();
     }
 
+    fn save_session(&mut self, cx: &App) {
+        let session = (
+            self.tabs.iter().map(|p| p.tab.path.clone()).collect(),
+            self.active,
+        );
+        if self.session != session {
+            // A path JSON cannot hold drops this save and keeps the previous one.
+            if let Ok(tabs) = serde_json::to_value(&session.0) {
+                let value = serde_json::json!({"tabs": tabs, "active": session.1});
+                settings::save("session.json", value, cx);
+            }
+            self.session = session;
+        }
+    }
+
+    fn save_appearance(&self, dark: bool, cx: &App) {
+        settings::save(
+            "appearance.json",
+            serde_json::json!({"hidden": self.hidden, "dark": dark, "widths": self.widths}),
+            cx,
+        );
+    }
+
     fn sync_watcher(&self) {
         if let Some(watcher) = &self.watcher {
             watcher.set(self.tabs.iter().map(|p| p.tab.path.clone()).collect());
@@ -405,6 +447,7 @@ impl Browser {
     fn scan_page(&mut self, index: usize, quiet: bool, cx: &mut Context<Self>) {
         let quiet = quiet && !self.tabs[index].tab.loading;
         self.sync_watcher();
+        self.save_session(cx);
         if self.active == index && !quiet {
             self.marquee = None;
         }
@@ -482,6 +525,7 @@ impl Browser {
         self.marquee = None;
         self.naming = None;
         self.editing = false;
+        self.save_session(cx);
         self.focus.focus(window, cx);
         let query = self.tab().query.clone();
         self.filter
@@ -636,7 +680,7 @@ impl Browser {
     }
     fn toggle_hidden(&mut self, cx: &mut Context<Self>) {
         self.hidden = !self.hidden;
-        settings::remember(self.hidden, Theme::global(cx).is_dark(), cx);
+        self.save_appearance(Theme::global(cx).is_dark(), cx);
         for page in &mut self.tabs {
             page.tab.rebuild(self.hidden);
         }
@@ -662,7 +706,7 @@ impl Browser {
             ThemeMode::Dark
         };
         Theme::change(mode, Some(window), cx);
-        settings::remember(self.hidden, mode.is_dark(), cx);
+        self.save_appearance(mode.is_dark(), cx);
         cx.notify();
     }
 }
@@ -676,6 +720,10 @@ fn main() {
         .filter(|p| !p.to_string_lossy().starts_with('-'))
         .filter_map(|path| std::path::absolute(path).ok())
         .collect();
+    let mut active = 0;
+    if paths.is_empty() {
+        (paths, active) = settings::session();
+    }
     if paths.is_empty() {
         paths.push(std::env::home_dir().expect("No home directory"));
     }
@@ -705,7 +753,7 @@ fn main() {
                     ..Default::default()
                 },
                 cx,
-                move |window, cx| cx.new(|cx| Browser::new(paths, window, cx)),
+                move |window, cx| cx.new(|cx| Browser::new(paths, active, window, cx)),
             )
             .detach_and_log_err(cx);
             cx.activate(true);

@@ -1,5 +1,5 @@
 use gpui_kit::*;
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 
 pub fn folder() -> Option<PathBuf> {
     directories::ProjectDirs::from("dev", "whxx", "betterfiles").map(|d| d.config_dir().to_owned())
@@ -43,9 +43,7 @@ actions!(
 pub fn bind(cx: &mut App) {
     let config = folder()
         .and_then(|d| std::fs::read(d.join("keys.json")).ok())
-        .and_then(|bytes| {
-            serde_json::from_slice::<std::collections::BTreeMap<String, String>>(&bytes).ok()
-        })
+        .and_then(|bytes| serde_json::from_slice::<BTreeMap<String, String>>(&bytes).ok())
         .unwrap_or_default();
     let mut bind =
         |name: &str, mac: &'static str, windows: &'static str, action: Box<dyn Action>| {
@@ -126,26 +124,47 @@ pub fn bind(cx: &mut App) {
     bind("quit", "cmd-q", "alt-f4", Box::new(Quit));
 }
 
-pub fn appearance() -> (bool, Option<bool>) {
-    let config = folder()
-        .and_then(|d| std::fs::read(d.join("appearance.json")).ok())
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .unwrap_or_default();
-    (
-        config["hidden"].as_bool().unwrap_or(true),
-        config["dark"].as_bool(),
-    )
+fn load(name: &str) -> serde_json::Value {
+    folder()
+        .and_then(|dir| std::fs::read(dir.join(name)).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
 }
 
-pub fn remember(hidden: bool, dark: bool, cx: &App) {
-    // Serialize writes so fast successive toggles can't restore an older choice.
-    static GENERATION: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
-    let Ok(mut generation) = GENERATION.lock() else {
+pub struct Appearance {
+    pub hidden: bool,
+    pub dark: Option<bool>,
+    pub widths: Option<[f32; 4]>,
+}
+
+pub fn appearance() -> Appearance {
+    let config = load("appearance.json");
+    Appearance {
+        hidden: config["hidden"].as_bool().unwrap_or(true),
+        dark: config["dark"].as_bool(),
+        widths: serde_json::from_value(config["widths"].clone()).ok(),
+    }
+}
+
+/// Folders and the active tab from the last session.
+pub fn session() -> (Vec<PathBuf>, usize) {
+    let config = load("session.json");
+    let paths: Vec<PathBuf> = serde_json::from_value(config["tabs"].clone()).unwrap_or_default();
+    let active = config["active"].as_u64().unwrap_or(0) as usize;
+    let active = active.min(paths.len().saturating_sub(1));
+    (paths, active)
+}
+
+pub fn save(name: &'static str, value: serde_json::Value, cx: &App) {
+    // Serialize writes so fast successive changes can't restore an older choice.
+    static LATEST: Mutex<BTreeMap<&str, u64>> = Mutex::new(BTreeMap::new());
+    let Ok(mut latest) = LATEST.lock() else {
         return;
     };
-    *generation += 1;
-    let id = *generation;
-    drop(generation);
+    let id = latest.entry(name).or_default();
+    *id += 1;
+    let id = *id;
+    drop(latest);
     cx.background_executor()
         .spawn(async move {
             let Some(dir) = folder() else { return };
@@ -155,15 +174,13 @@ pub fn remember(hidden: bool, dark: bool, cx: &App) {
             let Ok(file) = tempfile::NamedTempFile::new_in(&dir) else {
                 return;
             };
-            if serde_json::to_writer(&file, &serde_json::json!({"hidden":hidden,"dark":dark}))
-                .is_err()
-            {
+            if serde_json::to_writer(&file, &value).is_err() {
                 return;
             }
-            if let Ok(generation) = GENERATION.lock()
-                && *generation == id
+            if let Ok(latest) = LATEST.lock()
+                && latest.get(name) == Some(&id)
             {
-                let _ = file.persist(dir.join("appearance.json"));
+                let _ = file.persist(dir.join(name));
             }
         })
         .detach();

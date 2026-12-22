@@ -12,6 +12,7 @@ use gpui_kit::{
     },
     prelude::FluentBuilder,
 };
+use widths::{SIDEBAR, Widths};
 
 #[derive(Clone, Copy)]
 pub(super) struct Colors {
@@ -110,13 +111,13 @@ pub(super) fn tool(
         .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
         .child(Icon::new(icon).size(px(16.)))
 }
-fn cell(col: Column) -> Div {
+fn cell(col: Column, widths: Widths) -> Div {
     let base = line().px(px(12.)).overflow_hidden();
     match col {
         Column::Name => base.flex_1().min_w_0(),
-        Column::Modified => base.w(px(166.)),
-        Column::Kind => base.w(px(88.)),
-        Column::Size => base.w(px(102.)).justify_end(),
+        Column::Modified => base.flex_shrink_0().w(px(widths[0])),
+        Column::Kind => base.flex_shrink_0().w(px(widths[1])),
+        Column::Size => base.flex_shrink_0().w(px(widths[2])).justify_end(),
     }
 }
 impl Browser {
@@ -211,10 +212,15 @@ impl Browser {
             .when(self.is_dragged(&path), |s| s.opacity(0.45))
             .when(selected, |s| s.bg(c.pick))
             .when(!selected, |s| s.hover(move |s| s.bg(c.hover)))
-            .child(cell(Column::Name).child(name))
-            .child(cell(Column::Modified).child(date))
-            .child(cell(Column::Kind).child(div().truncate().child(entry.kind.clone())))
-            .child(cell(Column::Size).child(entry.size.map(files::bytes).unwrap_or("—".into())))
+            .child(cell(Column::Name, self.fitted).child(name))
+            .child(cell(Column::Modified, self.fitted).child(date))
+            .child(
+                cell(Column::Kind, self.fitted).child(div().truncate().child(entry.kind.clone())),
+            )
+            .child(
+                cell(Column::Size, self.fitted)
+                    .child(entry.size.map(files::bytes).unwrap_or("—".into())),
+            )
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
                 if this.marquee.as_ref().is_some_and(|m| m.active) {
                     return;
@@ -352,7 +358,7 @@ impl Browser {
         }
         div()
             .relative()
-            .w(px(182.))
+            .w(px(self.fitted[SIDEBAR]))
             .h_full()
             .flex_shrink_0()
             .bg(c.rail)
@@ -360,6 +366,7 @@ impl Browser {
             .border_color(c.line)
             .child(rail)
             .child(scrollbar("sidebar-scrollbar", &self.sidebar, c))
+            .child(self.grip(SIDEBAR, cx))
     }
     fn name_bar(&self, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
         line()
@@ -598,6 +605,9 @@ impl Render for Browser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rectangle = self.preview_marquee(window);
         self.update_landing(window, cx);
+        let view = f32::from(window.viewport_size().width);
+        self.fitted = widths::fit(self.widths, view, SCROLLBAR);
+        self.name_width = view - SCROLLBAR - self.fitted.iter().sum::<f32>();
         if self
             .cut
             .as_ref()
@@ -625,8 +635,29 @@ impl Render for Browser {
             ("Size", Column::Size),
         ] {
             header = header.child(
-                cell(col)
+                cell(col, self.fitted)
                     .id(name)
+                    .relative()
+                    .when_some(
+                        match col {
+                            Column::Name => None,
+                            Column::Modified => Some(0),
+                            Column::Kind => Some(1),
+                            Column::Size => Some(2),
+                        },
+                        |s, index| {
+                            s.child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .top(px(8.))
+                                    .bottom(px(8.))
+                                    .w(px(1.))
+                                    .bg(c.line),
+                            )
+                            .child(self.grip(index, cx))
+                        },
+                    )
                     .h_full()
                     .gap_1()
                     .cursor_pointer()
@@ -811,7 +842,12 @@ impl Render for Browser {
             });
         div()
             .key_context("Browser")
-            .on_mouse_move(cx.listener(Self::move_marquee))
+            .on_mouse_move(cx.listener(|this, e, w, cx| {
+                if !this.move_grip(e, cx) {
+                    this.move_marquee(e, w, cx);
+                }
+            }))
+            .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.end_resize(cx)))
             .on_drag_move(cx.listener(Self::drag_moved))
             .on_drag_move(cx.listener(Self::external_drag_moved))
             .on_modifiers_changed(cx.listener(|this, _, _, cx| {
