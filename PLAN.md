@@ -159,8 +159,7 @@ On PRs run formatting, compilation, linting and a small set of behavior tests. A
 
 One commit per feature, in this order. None of them may slow down opening a folder.
 
-1. Split view with two independent panes
-2. Polish interface, once the wording settles
+1. Polish interface, once the wording settles
 
 Keep a single details view in v1. Keep density, default keyboard mappings and visibility of hidden items configurable so they do not block the first prototype.
 

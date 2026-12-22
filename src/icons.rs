@@ -9,7 +9,7 @@ use std::borrow::Cow;
 icon_assets!(
     Extra,
     [
-        FolderPlus, FolderTree, GitBranch, LayoutGrid, List, TextSearch
+        Columns2, FolderPlus, FolderTree, GitBranch, LayoutGrid, List, TextSearch
     ]
 );
 

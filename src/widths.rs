@@ -15,7 +15,7 @@ pub(super) struct Resize {
 }
 
 /// Fit saved widths into the window so the Name column never disappears.
-pub(super) fn fit(mut widths: Widths, window: f32, scrollbar: f32) -> Widths {
+pub(super) fn fit(mut widths: Widths, window: f32, panes: usize, scrollbar: f32) -> Widths {
     for (width, min) in widths.iter_mut().zip(MIN) {
         *width = if width.is_finite() {
             width.clamp(min, 600.)
@@ -24,7 +24,7 @@ pub(super) fn fit(mut widths: Widths, window: f32, scrollbar: f32) -> Widths {
         };
     }
     widths[SIDEBAR] = widths[SIDEBAR].min((window * 0.45).max(MIN[SIDEBAR]));
-    let room = window - widths[SIDEBAR] - scrollbar - NAME;
+    let room = (window - widths[SIDEBAR]) / panes as f32 - scrollbar - NAME;
     let columns: f32 = widths[..SIDEBAR].iter().sum();
     if columns > room {
         for width in &mut widths[..SIDEBAR] {

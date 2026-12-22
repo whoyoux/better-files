@@ -155,8 +155,9 @@ impl Browser {
         ))
     }
 
-    pub(super) fn is_marked(&self, row: usize, selected: bool) -> bool {
-        match self.marquee.as_ref().filter(|m| m.active && !m.cancelled) {
+    pub(super) fn is_marked(&self, tab: usize, row: usize, selected: bool) -> bool {
+        let marquee = self.marquee.as_ref().filter(|_| tab == self.active);
+        match marquee.filter(|m| m.active && !m.cancelled) {
             Some(m) => m.contains(row) || (m.extend && selected),
             None => selected,
         }

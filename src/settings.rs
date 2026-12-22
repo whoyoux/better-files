@@ -37,6 +37,8 @@ actions!(
         CloseTab,
         ToggleHidden,
         ToggleGrid,
+        ToggleSplit,
+        SwitchPane,
         CopyPath,
         GoBack,
         GoForward,
@@ -125,6 +127,8 @@ pub fn bind(cx: &mut App) {
     bind("new_tab", "cmd-t", "ctrl-t", Box::new(NewTab));
     bind("close_tab", "cmd-w", "ctrl-w", Box::new(CloseTab));
     bind("hidden", "cmd->", "ctrl->", Box::new(ToggleHidden));
+    bind("split", "cmd-\\", "ctrl-\\", Box::new(ToggleSplit));
+    bind("files.pane", "tab", "tab", Box::new(SwitchPane));
     bind("grid", "cmd-shift-g", "ctrl-shift-g", Box::new(ToggleGrid));
     bind(
         "copy_path",
@@ -169,13 +173,27 @@ pub fn appearance() -> Appearance {
     }
 }
 
-/// Folders and the active tab from the last session.
-pub fn session() -> (Vec<PathBuf>, usize) {
+#[derive(Default, PartialEq)]
+pub struct Session {
+    pub tabs: Vec<PathBuf>,
+    pub active: usize,
+    /// The tab in the other pane, and whether the active one is on the right.
+    pub split: Option<(usize, bool)>,
+}
+
+/// What was open last time.
+pub fn session() -> Session {
     let config = load("session.json");
-    let paths: Vec<PathBuf> = serde_json::from_value(config["tabs"].clone()).unwrap_or_default();
+    let tabs: Vec<PathBuf> = serde_json::from_value(config["tabs"].clone()).unwrap_or_default();
     let active = config["active"].as_u64().unwrap_or(0) as usize;
-    let active = active.min(paths.len().saturating_sub(1));
-    (paths, active)
+    let active = active.min(tabs.len().saturating_sub(1));
+    let split: Option<(usize, bool)> =
+        serde_json::from_value(config["split"].clone()).unwrap_or_default();
+    Session {
+        split: split.filter(|(other, _)| *other < tabs.len() && *other != active),
+        tabs,
+        active,
+    }
 }
 
 pub fn save(name: &'static str, value: serde_json::Value, cx: &App) {

@@ -15,7 +15,7 @@ View full size in [Clarity Light](docs/better-files-0.2.0-light.png) or [Clarity
 
 ## Working with files
 
-Browse local folders, search below them by name, preview images, code, text and PDF pages with Space, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Pictures, videos and PDFs show small thumbnails, or switch to a grid to see them larger. Scrollbars stay visible whenever a list is longer than the window. Filesystem scans run in the background. The virtual list renders the visible rows. Drag a column edge or the sidebar edge to resize it. Open tabs, widths, appearance and hidden-file visibility persist across launches.
+Browse local folders, search below them by name, preview images, code, text and PDF pages with Space, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Show two tabs side by side and drag files between them. Pictures, videos and PDFs show small thumbnails, or switch to a grid to see them larger. Scrollbars stay visible whenever a list is longer than the window. Filesystem scans run in the background. The virtual list renders the visible rows. Drag a column edge or the sidebar edge to resize it. Open tabs, widths, appearance and hidden-file visibility persist across launches.
 
 Click the arrow next to a sidebar location to browse its subfolders there. Drop files on any of them.
 
@@ -60,6 +60,8 @@ Type the start of a name to jump to it. Use arrows, Home and End to select, Ente
 | Open in terminal | ⌘⌥T | Ctrl+Alt+T | `files.terminal` |
 | Open in editor | ⌘E | Ctrl+E | `files.editor` |
 | List or grid | ⌘⇧G | Ctrl+Shift+G | `grid` |
+| Two panes | ⌘\\ | Ctrl+\\ | `split` |
+| Other pane | Tab | Tab | `files.pane` |
 | Preview | Space | Space | `files.preview` |
 | Properties | ⌘I | Alt+Enter | `files.properties` |
 | Edit path | ⌘L | Ctrl+L | `address` |

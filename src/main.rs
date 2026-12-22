@@ -12,6 +12,7 @@ mod icons;
 mod info;
 mod jobs;
 mod marquee;
+mod panes;
 mod picture;
 mod preview;
 mod properties;
@@ -76,6 +77,7 @@ struct Browser {
     tabs: Vec<Page>,
     active: usize,
     previous: Option<usize>,
+    split: Option<panes::Split>,
     serial: u64,
     hidden: bool,
     /// Pictures in a grid instead of rows with details.
@@ -105,8 +107,8 @@ struct Browser {
     fitted: widths::Widths,
     name_width: f32,
     resize: Option<widths::Resize>,
-    /// Tabs and active index as last saved.
-    session: (Vec<PathBuf>, usize),
+    /// As last saved.
+    session: settings::Session,
     undo: Vec<jobs::Undo>,
     /// The status message that Undo belongs to.
     undo_offer: Option<String>,
@@ -120,12 +122,8 @@ struct Browser {
 }
 
 impl Browser {
-    fn new(
-        mut paths: Vec<PathBuf>,
-        active: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    fn new(session: settings::Session, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut paths = session.tabs;
         let path = paths.remove(0);
         let home = std::env::home_dir().unwrap_or_else(|| path.clone());
         let mut favorites = vec![("Home".into(), home.clone())];
@@ -219,6 +217,7 @@ impl Browser {
             tabs: vec![Page::new(path)],
             active: 0,
             previous: None,
+            split: None,
             serial: 0,
             hidden: saved.hidden,
             grid: saved.grid,
@@ -263,7 +262,9 @@ impl Browser {
         // Only direct changes are watched. Edits deeper down show after coming back.
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
-                this.read_git(this.active, cx);
+                for tab in this.panes() {
+                    this.read_git(tab, cx);
+                }
             }
         })
         .detach();
@@ -273,7 +274,10 @@ impl Browser {
             browser.active = browser.tabs.len() - 1;
             browser.reload(cx);
         }
-        browser.active = active;
+        browser.active = session.active;
+        browser.split = session
+            .split
+            .map(|(other, right)| panes::Split { other, right });
         browser.save_session(cx);
         cx.spawn(async move |weak, cx| {
             loop {
@@ -443,14 +447,15 @@ impl Browser {
     }
 
     fn save_session(&mut self, cx: &App) {
-        let session = (
-            self.tabs.iter().map(|p| p.tab.path.clone()).collect(),
-            self.active,
-        );
+        let session = settings::Session {
+            tabs: self.tabs.iter().map(|p| p.tab.path.clone()).collect(),
+            active: self.active,
+            split: self.split.as_ref().map(|split| (split.other, split.right)),
+        };
         if self.session != session {
             // A path JSON cannot hold drops this save and keeps the previous one.
-            if let Ok(tabs) = serde_json::to_value(&session.0) {
-                let value = serde_json::json!({"tabs": tabs, "active": session.1});
+            if let Ok(tabs) = serde_json::to_value(&session.tabs) {
+                let value = serde_json::json!({"tabs": tabs, "active": session.active, "split": session.split});
                 settings::save("session.json", value, cx);
             }
             self.session = session;
@@ -642,6 +647,7 @@ impl Browser {
             }
             return;
         }
+        self.split_without(i);
         self.tabs.remove(i);
         let previous = self
             .previous
@@ -796,17 +802,23 @@ fn main() {
     velopack::VelopackApp::build()
         .set_auto_apply_on_startup(false)
         .run();
-    let mut paths: Vec<_> = std::env::args_os()
+    let paths: Vec<_> = std::env::args_os()
         .skip(1)
         .filter(|p| !p.to_string_lossy().starts_with('-'))
         .filter_map(|path| std::path::absolute(path).ok())
         .collect();
-    let mut active = 0;
-    if paths.is_empty() {
-        (paths, active) = settings::session();
-    }
-    if paths.is_empty() {
-        paths.push(std::env::home_dir().expect("No home directory"));
+    let mut session = if paths.is_empty() {
+        settings::session()
+    } else {
+        settings::Session {
+            tabs: paths,
+            ..Default::default()
+        }
+    };
+    if session.tabs.is_empty() {
+        session
+            .tabs
+            .push(std::env::home_dir().expect("No home directory"));
     }
     gpui_kit::application()
         .with_assets(icons::Icons)
@@ -834,7 +846,7 @@ fn main() {
                     ..Default::default()
                 },
                 cx,
-                move |window, cx| cx.new(|cx| Browser::new(paths, active, window, cx)),
+                move |window, cx| cx.new(|cx| Browser::new(session, window, cx)),
             )
             .detach_and_log_err(cx);
             cx.activate(true);

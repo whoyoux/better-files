@@ -240,8 +240,8 @@ pub fn read(folder: &Path) -> Option<Repo> {
 
 impl Browser {
     /// The repository of the open folder, if its status is known.
-    pub(super) fn repo(&self) -> Option<&Repo> {
-        let page = &self.tabs[self.active];
+    pub(super) fn repo(&self, tab: usize) -> Option<&Repo> {
+        let page = &self.tabs[tab];
         page.git
             .as_ref()
             .filter(|repo| repo.folder == page.tab.path)
