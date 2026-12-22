@@ -1422,6 +1422,15 @@ impl Render for Browser {
                                 .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
                         )
                     })
+                    .when(self.updating.load(Ordering::Relaxed) != update::IDLE, |s| {
+                        let percent = self.updating.load(Ordering::Relaxed).min(100);
+                        s.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_color(c.ink)
+                                .child(tr!("Downloading update {}%", percent)),
+                        )
+                    })
                     .child(div().truncate().child(status))
                     .when(
                         self.undo_offer.is_some() && self.undo_offer == self.message,

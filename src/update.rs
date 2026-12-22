@@ -4,8 +4,9 @@ use ring::{digest, signature};
 use semver::Version;
 use std::{
     fs,
-    io::{self, Read},
+    io::{Read, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
     time::Duration,
 };
 use velopack::{
@@ -93,7 +94,67 @@ fn authenticate(bytes: &[u8], sig: &[u8], key: &[u8]) -> Result<VelopackAsset> {
     Ok(asset)
 }
 
-pub fn check() -> Result<Option<Ready>> {
+/// Gets the package into the folder, going on where an earlier run of the app stopped.
+fn download(url: &str, folder: &Path, asset: &VelopackAsset, percent: &AtomicU32) -> Result<()> {
+    let path = folder.join(&asset.FileName);
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?;
+    // Another open copy of the app may be writing the same file.
+    file.try_lock()?;
+    let mut have = file.metadata()?.len();
+    if have > asset.Size {
+        file.set_len(0)?;
+        have = 0;
+    }
+    if have < asset.Size {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(30)))
+            .timeout_recv_response(Some(Duration::from_secs(60)))
+            // Long enough for a slow connection. What arrived until then is kept.
+            .timeout_global(Some(Duration::from_secs(3600)))
+            .build()
+            .into();
+        let mut response = agent
+            .get(url)
+            .header("Range", format!("bytes={have}-"))
+            .call()?;
+        if response.status() != 206 {
+            file.set_len(0)?;
+            have = 0;
+        }
+        let mut body = response.body_mut().as_reader().take(asset.Size - have);
+        let mut buffer = [0; 65536];
+        loop {
+            percent.store((have * 100 / asset.Size) as u32, Relaxed);
+            let n = body.read(&mut buffer)?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buffer[..n])?;
+            have += n as u64;
+        }
+    }
+    let good = verify_file(&path, asset);
+    // A complete but wrong file would fail forever. A short one can still grow.
+    if good.is_err() && have >= asset.Size {
+        fs::remove_file(&path)?;
+    }
+    good
+}
+
+/// Downloads a newer version if there is one. The percentage stays at `IDLE` until then.
+pub fn check(percent: &AtomicU32) -> Result<Option<Ready>> {
+    let result = prepare(percent);
+    percent.store(IDLE, Relaxed);
+    result
+}
+
+/// Nothing is being downloaded.
+pub const IDLE: u32 = u32::MAX;
+
+fn prepare(percent: &AtomicU32) -> Result<Option<Ready>> {
     let Ok(locator) = auto_locate_app_manifest(LocationContext::FromCurrentExe) else {
         return Ok(None);
     };
@@ -104,7 +165,7 @@ pub fn check() -> Result<Option<Ready>> {
         "Unexpected installation"
     );
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(180)))
+        .timeout_global(Some(Duration::from_secs(60)))
         .build()
         .into();
     let index = format!("releases.{CHANNEL}.json");
@@ -122,22 +183,30 @@ pub fn check() -> Result<Option<Ready>> {
     if Version::parse(&asset.Version)? <= locator.get_manifest_version() {
         return Ok(None);
     }
-    let temp = tempfile::tempdir()?;
-    fs::write(temp.path().join(index), bytes)?;
-    let path = temp.path().join(&asset.FileName);
-    let mut response = agent
-        .get(format!(
-            "{RELEASES}/download/v{}/{}",
-            asset.Version, asset.FileName
-        ))
-        .call()?;
-    io::copy(
-        &mut response.body_mut().as_reader().take(asset.Size + 1),
-        &mut fs::File::create(&path)?,
-    )?;
-    verify_file(&path, &asset)?;
+    let package = locator.get_packages_dir().join(&asset.FileName);
+    let ready = verify_file(&package, &asset).is_ok();
+    // Velopack skips existing packages, even if a previous download was damaged.
+    if !ready && fs::symlink_metadata(&package).is_ok() {
+        fs::remove_file(&package)?;
+    }
+    let folder = directories::ProjectDirs::from("dev", "whxx", "betterfiles")
+        .context("No cache folder")?
+        .cache_dir()
+        .join("update");
+    fs::create_dir_all(&folder)?;
+    for old in fs::read_dir(&folder)? {
+        let old = old?;
+        if old.file_name() != asset.FileName.as_str() {
+            fs::remove_file(old.path())?;
+        }
+    }
+    fs::write(folder.join(index), bytes)?;
+    if !ready {
+        let url = format!("{RELEASES}/download/v{}/{}", asset.Version, asset.FileName);
+        download(&url, &folder, &asset, percent)?;
+    }
     let manager = UpdateManager::new(
-        FileSource::new(temp.path()),
+        FileSource::new(&folder),
         Some(UpdateOptions {
             ExplicitChannel: Some(CHANNEL.into()),
             AllowVersionDowngrade: false,
@@ -154,13 +223,10 @@ pub fn check() -> Result<Option<Ready>> {
             && info.TargetFullRelease.FileName == asset.FileName,
         "Unexpected package selection"
     );
-    let package = locator.get_packages_dir().join(&asset.FileName);
-    // Velopack skips existing packages, even if a previous download was damaged.
-    if fs::symlink_metadata(&package).is_ok() && verify_file(&package, &asset).is_err() {
-        fs::remove_file(&package)?;
-    }
     manager.download_updates(&info, None)?;
     verify_file(&package, &asset)?;
+    // Velopack has its own copy now.
+    let _ = fs::remove_file(folder.join(&asset.FileName));
     Ok(Some(Ready {
         manager,
         asset,

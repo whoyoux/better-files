@@ -123,6 +123,8 @@ struct Browser {
     #[cfg(windows)]
     scanning_drives: bool,
     update: Option<update::Ready>,
+    /// Percentage of an update being downloaded.
+    updating: Arc<std::sync::atomic::AtomicU32>,
     restarting: bool,
 }
 
@@ -261,6 +263,7 @@ impl Browser {
             #[cfg(windows)]
             scanning_drives: false,
             update: None,
+            updating: Arc::new(update::IDLE.into()),
             restarting: false,
         };
         #[cfg(windows)]
@@ -288,10 +291,32 @@ impl Browser {
         browser.save_session(cx);
         cx.spawn(async move |weak, cx| {
             loop {
-                let result = cx
-                    .background_executor()
-                    .spawn(async { update::check() })
-                    .await;
+                let Ok(updating) = weak.read_with(cx, |this, _| this.updating.clone()) else {
+                    break;
+                };
+                let (tx, rx) = async_channel::bounded(1);
+                cx.background_executor()
+                    .spawn(async move {
+                        let _ = tx.try_send(update::check(&updating));
+                    })
+                    .detach();
+                // Draws the progress meanwhile.
+                while rx.is_empty() && !rx.is_closed() {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(500))
+                        .await;
+                    let _ = weak.update(cx, |this, cx| {
+                        if this.updating.load(Ordering::Relaxed) != update::IDLE {
+                            cx.notify();
+                        }
+                    });
+                }
+                let Ok(result) = rx.recv().await else {
+                    break;
+                };
+                let _ = weak.update(cx, |_, cx| cx.notify());
+                // A lost connection should not cost half a day.
+                let wait = if result.is_ok() { 6 * 3600 } else { 300 };
                 if let Ok(Some(ready)) = result {
                     let _ = weak.update(cx, |this, cx| {
                         this.update = Some(ready);
@@ -300,7 +325,7 @@ impl Browser {
                     break;
                 }
                 cx.background_executor()
-                    .timer(std::time::Duration::from_secs(6 * 3600))
+                    .timer(std::time::Duration::from_secs(wait))
                     .await;
                 if weak.upgrade().is_none() {
                     break;

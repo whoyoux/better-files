@@ -198,6 +198,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("{}% · {} of {}", "{}% · {} z {}"),
     ("Restarting…", "Uruchamiam ponownie…"),
     ("Waiting for tabs…", "Czekam na karty…"),
+    ("Downloading update {}%", "Pobieram aktualizację {}%"),
     ("Restart and Update", "Uruchom ponownie i zaktualizuj"),
     ("Update failed: {}", "Aktualizacja nie powiodła się: {}"),
     ("Cancel", "Anuluj"),
