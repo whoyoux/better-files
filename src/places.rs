@@ -99,7 +99,7 @@ impl Browser {
         }
     }
 
-    /// Favorites follow folders that were renamed or moved here.
+    /// Favorites and recent folders follow folders that were renamed or moved here.
     pub(super) fn follow_moves(&mut self, pairs: &[(PathBuf, PathBuf)], cx: &App) {
         let mut changed = false;
         for favorite in &mut self.favorites {
@@ -110,6 +110,16 @@ impl Browser {
         }
         if changed {
             self.save_favorites(cx);
+        }
+        let mut changed = false;
+        for recent in &mut self.recent {
+            if let Some(path) = moved(recent, pairs) {
+                *recent = path;
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_recent(cx);
         }
     }
 

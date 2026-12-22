@@ -130,6 +130,8 @@ const TEXTS: &[(&str, &str)] = &[
     ("Parent folder", "Folder nadrzędny"),
     ("Refresh", "Odśwież"),
     ("Go to folder", "Przejdź do folderu"),
+    ("Go to a recent or favorite folder", "Przejdź do ostatniego lub ulubionego folderu"),
+    ("No such folder among the recent ones", "Nie ma takiego wśród ostatnich folderów"),
     ("Filter files", "Filtruj pliki"),
     ("Search subfolders", "Szukaj w podfolderach"),
     ("Search in files", "Szukaj w plikach"),

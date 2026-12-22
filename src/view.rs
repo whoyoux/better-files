@@ -1180,7 +1180,10 @@ impl Render for Browser {
             .track_focus(&self.focus)
             // Shortcuts must not reach the list behind an open panel.
             .when(
-                self.info.is_none() && self.preview.is_none() && !self.converter.open(),
+                self.info.is_none()
+                    && self.preview.is_none()
+                    && self.jump.is_none()
+                    && !self.converter.open(),
                 |s| s.key_context("FileList"),
             )
             .on_action(cx.listener(|this, _: &ConvertItems, _, cx| this.begin_convert(cx)))
@@ -1297,6 +1300,7 @@ impl Render for Browser {
                 }),
             )
             .on_action(cx.listener(|this, _: &Address, w, cx| this.edit(w, cx)))
+            .on_action(cx.listener(|this, _: &JumpTo, w, cx| this.begin_jump(w, cx)))
             .on_action(cx.listener(|this, _: &Filter, w, cx| {
                 if this.naming.is_some() {
                     return;
@@ -1332,6 +1336,10 @@ impl Render for Browser {
                     if event.keystroke.key == "escape" {
                         this.close_properties(w, cx);
                     }
+                    return;
+                }
+                if this.jump.is_some() {
+                    this.jump_key(&event.keystroke.key, w, cx);
                     return;
                 }
                 if this.preview.is_some() {
@@ -1532,6 +1540,7 @@ impl Render for Browser {
                     .as_ref()
                     .map(|open| self.preview_panel(open, c, window, cx)),
             )
+            .children(self.jump.as_ref().map(|jump| self.jump_panel(jump, c, cx)))
             .children(self.converter_panel(c, cx))
     }
 }

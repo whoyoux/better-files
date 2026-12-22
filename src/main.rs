@@ -12,6 +12,7 @@ mod git;
 mod icons;
 mod info;
 mod jobs;
+mod jump;
 mod marquee;
 mod panes;
 mod picture;
@@ -119,6 +120,9 @@ struct Browser {
     /// Folders with translated names.
     standard: Vec<(&'static str, PathBuf)>,
     favorites: Vec<PathBuf>,
+    /// Opened folders, the latest first.
+    recent: Vec<PathBuf>,
+    jump: Option<jump::Jump>,
     update: Option<update::Ready>,
     /// Percentage of an update being downloaded.
     updating: Arc<std::sync::atomic::AtomicU32>,
@@ -239,6 +243,8 @@ impl Browser {
             converter: Default::default(),
             standard,
             favorites,
+            recent: settings::recent(),
+            jump: None,
             update: None,
             updating: Arc::new(update::IDLE.into()),
             restarting: false,
@@ -490,8 +496,10 @@ impl Browser {
                         return;
                     }
                     tab.loading = !done;
+                    let mut opened = None;
                     match result {
                         Ok(entries) => {
+                            opened = (done && !quiet).then(|| tab.path.clone());
                             tab.entries = entries;
                             if quiet && done {
                                 tab.error = None;
@@ -506,6 +514,9 @@ impl Browser {
                     if !quiet && let Some(row) = tab.cursor() {
                         page.scroll
                             .scroll_to_item(row / columns, ScrollStrategy::Nearest);
+                    }
+                    if let Some(path) = opened {
+                        this.visited(&path, cx);
                     }
                     cx.notify();
                 });
@@ -523,6 +534,7 @@ impl Browser {
     }
     fn reset_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.marquee = None;
+        self.jump = None;
         self.naming = None;
         self.editing = false;
         self.forget_preview(window, cx);

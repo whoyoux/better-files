@@ -19,6 +19,8 @@ Browse local folders, search below them by name, preview images, code, text and 
 
 Click the arrow next to a sidebar location to browse its subfolders there. Drop files on any of them. To keep a folder among the favorites, drag it to **Add to Favorites** below them, or use its context menu. Drag favorites to reorder them.
 
+Press ⌘P and type a part of a name to go to a recent or favorite folder. Enter opens it, and ⌘Enter opens it in a new tab.
+
 Right-click an item to open it, choose an application, open it in your editor or terminal, see its properties, reveal it in Finder, copy, cut, rename or move it to the system Trash. Right-click empty space to create a folder or file, paste, or refresh. Command-click toggles items. Shift-click or Shift+Arrow selects a range.
 
 - Drag from empty space or the blank part of a row to select a range. Hold Command to add to the selection. Move to the top or bottom edge to scroll. Escape cancels the gesture.
@@ -65,6 +67,7 @@ Type the start of a name to jump to it. Use arrows, Home and End to select, Ente
 | Preview | Space | `files.preview` |
 | Properties | ⌘I | `files.properties` |
 | Edit path | ⌘L | `address` |
+| Go to a recent or favorite folder | ⌘P | `jump` |
 | Filter this folder | ⌘F | `filter` |
 | Search subfolders | ⌘⇧F | `search` |
 | Search in files | ⌥⌘F | `search.contents` |

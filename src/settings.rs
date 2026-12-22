@@ -31,6 +31,7 @@ actions!(
         SelectItems,
         UndoItems,
         Address,
+        JumpTo,
         Filter,
         SearchBelow,
         SearchContents,
@@ -87,6 +88,7 @@ pub fn bind(cx: &mut App) {
     bind("files.undo", "cmd-z", Box::new(UndoItems));
     bind("files.new", "cmd-n", Box::new(NewFile));
     bind("address", "cmd-l", Box::new(Address));
+    bind("jump", "cmd-p", Box::new(JumpTo));
     bind("filter", "cmd-f", Box::new(Filter));
     bind("search", "cmd-shift-f", Box::new(SearchBelow));
     bind("search.contents", "cmd-alt-f", Box::new(SearchContents));
@@ -158,6 +160,10 @@ pub fn session() -> Session {
 /// None until the user changes them.
 pub fn favorites() -> Option<Vec<PathBuf>> {
     serde_json::from_value(load("favorites.json")).ok()
+}
+
+pub fn recent() -> Vec<PathBuf> {
+    serde_json::from_value(load("recent.json")).unwrap_or_default()
 }
 
 pub fn save(name: &'static str, value: serde_json::Value, cx: &App) {
