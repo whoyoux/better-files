@@ -144,7 +144,13 @@ impl Task {
             State::Failed(_) | State::Canceled => None,
             State::Running(_) if self.video() && self.fraction() > 0.1 => {
                 let written = self.progress.written.load(Ordering::Relaxed) as f32;
-                Some((written / self.fraction()) as u64)
+                let projected = (written / self.fraction()) as u64;
+                // Some formats write little until late, which would look far too good.
+                if self.fraction() > 0.3 || projected > guess / 2 {
+                    Some(projected)
+                } else {
+                    Some(guess)
+                }
             }
             _ => Some(guess),
         }
