@@ -6,6 +6,7 @@ mod dragging;
 #[cfg(windows)]
 mod drives;
 mod files;
+mod git;
 mod icons;
 mod info;
 mod jobs;
@@ -47,6 +48,10 @@ struct Page {
     tab: Tab,
     scroll: UniformListScrollHandle,
     cancel: Arc<AtomicBool>,
+    git: Option<git::Repo>,
+    /// The folder whose status is being read, and whether to read again after.
+    git_reading: Option<PathBuf>,
+    git_again: bool,
 }
 impl Page {
     fn new(path: PathBuf) -> Self {
@@ -54,6 +59,9 @@ impl Page {
             tab: Tab::new(path),
             scroll: UniformListScrollHandle::new(),
             cancel: Arc::default(),
+            git: None,
+            git_reading: None,
+            git_again: false,
         }
     }
 }
@@ -251,6 +259,13 @@ impl Browser {
         #[cfg(windows)]
         browser.watch_drives(window, cx);
         browser.watch_folders(window, cx);
+        // Only direct changes are watched. Edits deeper down show after coming back.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.read_git(this.active, cx);
+            }
+        })
+        .detach();
         browser.reload(cx);
         for path in paths {
             browser.tabs.push(Page::new(path));
@@ -404,6 +419,8 @@ impl Browser {
                         for i in 0..this.tabs.len() {
                             if this.tabs[i].tab.path == path {
                                 this.scan_page(i, true, cx);
+                            } else if this.tabs[i].git.as_ref().is_some_and(|g| g.data == path) {
+                                this.read_git(i, cx);
                             }
                         }
                         this.load_branch(path.clone(), cx);
@@ -450,7 +467,16 @@ impl Browser {
     fn sync_watcher(&self) {
         if let Some(watcher) = &self.watcher {
             let tabs = self.tabs.iter().map(|page| &page.tab.path);
-            watcher.set(tabs.chain(self.tree.folders()).cloned().collect());
+            let repos = self
+                .tabs
+                .iter()
+                .filter_map(|page| Some(&page.git.as_ref()?.data));
+            watcher.set(
+                tabs.chain(repos)
+                    .chain(self.tree.folders())
+                    .cloned()
+                    .collect(),
+            );
         }
     }
 
@@ -485,6 +511,7 @@ impl Browser {
             tab.error = None;
         }
         let path = tab.path.clone();
+        self.read_git(index, cx);
         let (tx, rx) = async_channel::bounded(2);
         cx.background_executor()
             .spawn(async move {

@@ -182,6 +182,21 @@ impl Browser {
             })
     }
 
+    /// A letter for a changed file, a dot for a folder with changes inside.
+    fn git_mark(&self, entry: &files::Entry) -> Option<Div> {
+        let status = self.repo()?.status(&entry.path)?;
+        let color = rgb(status.color());
+        let mark = div().flex_shrink_0();
+        Some(if entry.directory {
+            mark.size(px(7.)).rounded_full().bg(color)
+        } else {
+            mark.text_size(px(11.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(color)
+                .child(status.letter())
+        })
+    }
+
     /// Lets the pointer pick the item up together with the rest of the selection.
     fn draggable(&self, i: usize, element: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         let entry = self.tab().row(i);
@@ -343,6 +358,7 @@ impl Browser {
             .when(entry.hidden, |s| s.text_color(c.low))
             .child(self.picture(entry, ICON, c))
             .child(div().truncate().child(entry.name.clone()))
+            .children(self.git_mark(entry))
             .when_some(below, |s, below| {
                 s.child(
                     div()
@@ -410,7 +426,12 @@ impl Browser {
             .px(px(8.))
             .pt(px(8.))
             .rounded_md()
-            .child(grip);
+            .relative()
+            .child(grip)
+            .children(
+                self.git_mark(entry)
+                    .map(|mark| mark.absolute().top(px(8.)).right(px(10.))),
+            );
         self.item(i, tile, c, cx)
     }
 
@@ -1224,6 +1245,19 @@ impl Render for Browser {
                         )
                     })
                     .child(div().flex_1())
+                    .when_some(
+                        self.repo().filter(|repo| !repo.branch.is_empty()),
+                        |s, repo| {
+                            s.child(
+                                line()
+                                    .flex_shrink_0()
+                                    .max_w(px(220.))
+                                    .gap_1()
+                                    .child(Icon::new(assets::IconName::GitBranch).size(px(12.)))
+                                    .child(div().truncate().child(repo.branch.clone())),
+                            )
+                        },
+                    )
                     .child(
                         div()
                             .truncate()
