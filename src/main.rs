@@ -14,6 +14,7 @@ mod transfer;
 use commands::NameAction;
 mod update;
 mod view;
+mod watch;
 
 use files::Tab;
 use gpui_kit::{
@@ -71,6 +72,7 @@ struct Browser {
     message: Option<String>,
     cut: Option<(u64, std::collections::BTreeSet<PathBuf>)>,
     transfer: Option<Arc<transfer::Control>>,
+    watcher: Option<watch::Watcher>,
     undo: Vec<jobs::Undo>,
     /// The status message that Undo belongs to.
     undo_offer: Option<String>,
@@ -193,6 +195,7 @@ impl Browser {
             message: None,
             cut: None,
             transfer: None,
+            watcher: None,
             undo: Vec::new(),
             undo_offer: None,
             busy: false,
@@ -205,6 +208,7 @@ impl Browser {
         };
         #[cfg(windows)]
         browser.watch_drives(window, cx);
+        browser.watch_folders(window, cx);
         browser.reload(cx);
         for path in paths {
             browser.tabs.push(Page::new(path));
@@ -341,6 +345,47 @@ impl Browser {
         .detach();
     }
 
+    fn watch_folders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((watcher, changes)) = watch::Watcher::new() else {
+            return;
+        };
+        self.watcher = Some(watcher);
+        cx.spawn_in(window, async move |weak, cx| {
+            while let Ok(path) = changes.recv().await {
+                loop {
+                    // Rows must not move under a gesture, and a running job refreshes when it ends.
+                    let refreshed = weak.update(cx, |this, cx| {
+                        if this.busy || this.marquee.is_some() || cx.has_active_drag() {
+                            return false;
+                        }
+                        for i in 0..this.tabs.len() {
+                            if this.tabs[i].tab.path == path {
+                                this.scan_page(i, true, cx);
+                            }
+                        }
+                        true
+                    });
+                    match refreshed {
+                        Ok(true) => break,
+                        Ok(false) => {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(200))
+                                .await
+                        }
+                        Err(_) => return,
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn sync_watcher(&self) {
+        if let Some(watcher) = &self.watcher {
+            watcher.set(self.tabs.iter().map(|p| p.tab.path.clone()).collect());
+        }
+    }
+
     fn reload(&mut self, cx: &mut Context<Self>) {
         if !self.busy {
             self.message = None;
@@ -348,7 +393,13 @@ impl Browser {
         self.reload_page(self.active, cx);
     }
     fn reload_page(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.active == index {
+        self.scan_page(index, false, cx);
+    }
+    /// A quiet scan keeps the current rows, scroll position and status until it finishes.
+    fn scan_page(&mut self, index: usize, quiet: bool, cx: &mut Context<Self>) {
+        let quiet = quiet && !self.tabs[index].tab.loading;
+        self.sync_watcher();
+        if self.active == index && !quiet {
             self.marquee = None;
         }
         self.serial += 1;
@@ -359,8 +410,10 @@ impl Browser {
         let cancel = page.cancel.clone();
         let tab = &mut page.tab;
         tab.generation = serial;
-        tab.loading = true;
-        tab.error = None;
+        if !quiet {
+            tab.loading = true;
+            tab.error = None;
+        }
         let path = tab.path.clone();
         let (tx, rx) = async_channel::bounded(2);
         cx.background_executor()
@@ -388,14 +441,19 @@ impl Browser {
                     }
                     tab.loading = !done;
                     match result {
-                        Ok(entries) => tab.entries = entries,
+                        Ok(entries) => {
+                            tab.entries = entries;
+                            if quiet && done {
+                                tab.error = None;
+                            }
+                        }
                         Err(err) => {
                             tab.entries.clear();
                             tab.error = Some(err.to_string());
                         }
                     }
                     tab.rebuild(this.hidden);
-                    if let Some(row) = tab.cursor() {
+                    if !quiet && let Some(row) = tab.cursor() {
                         page.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
                     }
                     cx.notify();
@@ -494,6 +552,7 @@ impl Browser {
             self.active -= usize::from(i < self.active);
             self.previous = previous;
         }
+        self.sync_watcher();
         self.reset_view(window, cx);
     }
     fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {

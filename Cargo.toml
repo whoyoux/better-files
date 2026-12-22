@@ -14,6 +14,7 @@ async-channel = "2"
 chrono = "0.4"
 directories = "6"
 gpui-kit = "=0.13.0"
+notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 open = "5"
 ring = "0.17"
 semver = "1"
