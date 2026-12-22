@@ -17,6 +17,7 @@ actions!(
         ShowProperties,
         PreviewItem,
         CompressItems,
+        ConvertItems,
         ExtractItem,
         PasteInto,
         TrashItems,
@@ -106,6 +107,12 @@ pub fn bind(cx: &mut App) {
         "cmd-i",
         "alt-enter",
         Box::new(ShowProperties),
+    );
+    bind(
+        "files.convert",
+        "cmd-shift-e",
+        "ctrl-shift-e",
+        Box::new(ConvertItems),
     );
     bind("files.preview", "space", "space", Box::new(PreviewItem));
     bind("files.undo", "cmd-z", "ctrl-z", Box::new(UndoItems));

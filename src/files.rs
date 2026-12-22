@@ -6,6 +6,9 @@ use std::{
     time::SystemTime,
 };
 
+/// Beginning of the names of folders for work in progress.
+pub const STAGE: &[u8] = b".better-files-";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Column {
     Name,
@@ -129,7 +132,12 @@ pub fn scan(
         if cancelled() {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        entries.push(Entry::read(&item?));
+        let item = item?;
+        // Unfinished results of copying, ZIP files and conversions.
+        if item.file_name().as_encoded_bytes().starts_with(STAGE) {
+            continue;
+        }
+        entries.push(Entry::read(&item));
         if entries.len() == 128 {
             let mut early = entries.clone();
             sort_entries(&mut early);

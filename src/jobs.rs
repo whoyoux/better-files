@@ -100,6 +100,13 @@ impl Browser {
         cx.notify();
     }
 
+    pub(super) fn remember(&mut self, undo: Undo) {
+        self.undo.push(undo);
+        if self.undo.len() > UNDO_LIMIT {
+            self.undo.remove(0);
+        }
+    }
+
     fn finish_job(&mut self, job: Job, report: Report, generation: u64, cx: &mut Context<Self>) {
         self.busy = false;
         self.transfer = None;
@@ -154,10 +161,7 @@ impl Browser {
             if self.message.is_some() {
                 self.undo_offer = self.message.clone();
             }
-            self.undo.push(undo);
-            if self.undo.len() > UNDO_LIMIT {
-                self.undo.remove(0);
-            }
+            self.remember(undo);
         }
 
         let mut folders = job.folders;
@@ -234,6 +238,7 @@ impl Browser {
             return;
         }
         self.undo_offer = None;
+        self.converter.forget();
         match self.undo.pop() {
             None => self.message = Some(tr!("Nothing to undo").into()),
             Some(Undo::Trash(pairs)) => {

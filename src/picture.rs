@@ -33,11 +33,58 @@ pub fn pdf_page(path: &Path, page: usize, size: (u32, u32)) -> anyhow::Result<(B
     native::pdf_page(path, page, size)
 }
 
+/// The whole picture in upright sRGB as plain RGBA, with no side above the limit.
+pub fn decode(path: &Path, limit: Option<u32>) -> anyhow::Result<RgbaImage> {
+    let mut image = native::decode(path, limit)?;
+    image.pixels_mut().for_each(|pixel| pixel.0.swap(0, 2));
+    Ok(image)
+}
+
+/// How a camera was held, as a number from 1 to 8. HEIF turns its pictures itself.
+pub fn orientation(path: &Path) -> u32 {
+    let turns_itself = path.extension().is_some_and(|extension| {
+        ["heic", "heif", "avif"]
+            .iter()
+            .any(|kind| extension.eq_ignore_ascii_case(kind))
+    });
+    if turns_itself {
+        return 1;
+    }
+    std::fs::File::open(path)
+        .ok()
+        .and_then(|file| {
+            exif::Reader::new()
+                .read_from_container(&mut std::io::BufReader::new(file))
+                .ok()?
+                .get_field(exif::Tag::Orientation, exif::In::PRIMARY)?
+                .value
+                .get_uint(0)
+        })
+        .filter(|value| (1..=8).contains(value))
+        .unwrap_or(1)
+}
+
 /// The largest size with the same shape that fits.
 fn fit(shape: (f64, f64), room: (u32, u32)) -> (u32, u32) {
     let scale = (f64::from(room.0) / shape.0).min(f64::from(room.1) / shape.1);
     let side = |length: f64, room: u32| ((length * scale).round() as u32).clamp(1, room.max(1));
     (side(shape.0, room.0), side(shape.1, room.1))
+}
+
+/// Applies the eight ways a camera can be held.
+#[cfg(windows)]
+fn upright(image: Bitmap, orientation: u32) -> Bitmap {
+    use image::imageops::*;
+    match orientation {
+        2 => flip_horizontal(&image),
+        3 => rotate180(&image),
+        4 => flip_vertical(&image),
+        5 => flip_horizontal(&rotate90(&image)),
+        6 => rotate90(&image),
+        7 => flip_horizontal(&rotate270(&image)),
+        8 => rotate270(&image),
+        _ => image,
+    }
 }
 
 fn straighten(pixels: &mut [u8]) {
@@ -56,9 +103,12 @@ mod native {
     use super::*;
     use anyhow::{Context, ensure};
     use objc2::{AnyThread, rc::autoreleasepool};
-    use objc2_core_foundation::{CFURL, CGPoint, CGRect, CGSize};
+    use objc2_core_foundation::{
+        CFBoolean, CFDictionary, CFNumber, CFType, CFURL, CGPoint, CGRect, CGSize,
+    };
     use objc2_core_graphics::*;
     use objc2_foundation::{NSError, NSURL};
+    use objc2_image_io::*;
     use objc2_quick_look_thumbnailing::*;
     use std::{sync::mpsc, time::Duration};
 
@@ -66,8 +116,16 @@ mod native {
         (width, height): (u32, u32),
         paint: impl FnOnce(&CGContext, CGRect),
     ) -> anyhow::Result<Bitmap> {
-        let mut pixels = vec![0u8; width as usize * height as usize * 4];
         let space = CGColorSpace::new_device_rgb().context("No color space")?;
+        draw_in(&space, (width, height), paint)
+    }
+
+    fn draw_in(
+        space: &CGColorSpace,
+        (width, height): (u32, u32),
+        paint: impl FnOnce(&CGContext, CGRect),
+    ) -> anyhow::Result<Bitmap> {
+        let mut pixels = vec![0u8; width as usize * height as usize * 4];
         let layout = CGImageAlphaInfo::PremultipliedFirst.0 | CGImageByteOrderInfo::Order32Little.0;
         // SAFETY: pixels holds height rows of width * 4 bytes and outlives the context.
         let context = unsafe {
@@ -77,7 +135,7 @@ mod native {
                 height as usize,
                 8,
                 width as usize * 4,
-                Some(&space),
+                Some(space),
                 layout,
             )
         }
@@ -136,6 +194,45 @@ mod native {
         })
     }
 
+    pub fn decode(path: &Path, limit: Option<u32>) -> anyhow::Result<Bitmap> {
+        autoreleasepool(|_| {
+            let url = CFURL::from_file_path(path).context("Not a file path")?;
+            let yes = CFBoolean::new(true);
+            let limit = limit.map(|side| CFNumber::new_i32(side as i32));
+            // SAFETY: the keys are constants, and the options hold the types Image I/O documents.
+            let image = unsafe {
+                let mut keys = vec![
+                    kCGImageSourceCreateThumbnailFromImageAlways,
+                    kCGImageSourceCreateThumbnailWithTransform,
+                ];
+                let mut values: Vec<&CFType> = vec![yes, yes];
+                if let Some(limit) = &limit {
+                    keys.push(kCGImageSourceThumbnailMaxPixelSize);
+                    values.push(limit);
+                }
+                let options = CFDictionary::from_slices(&keys, &values);
+                CGImageSource::with_url(&url, None).and_then(|source| {
+                    source
+                        .thumbnail_at_index(source.primary_image_index(), Some(options.as_opaque()))
+                })
+            }
+            .context(tr!("Could not read the picture"))?;
+            let shape = (
+                CGImage::width(Some(&image)) as u32,
+                CGImage::height(Some(&image)) as u32,
+            );
+            // SAFETY: a constant name.
+            let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
+            draw_in(
+                &*space.context("No color space")?,
+                shape,
+                |context, whole| {
+                    CGContext::draw_image(Some(context), whole, Some(&image));
+                },
+            )
+        })
+    }
+
     pub fn pdf_page(path: &Path, page: usize, size: (u32, u32)) -> anyhow::Result<(Bitmap, usize)> {
         autoreleasepool(|_| {
             let url = CFURL::from_file_path(path).context("Not a file path")?;
@@ -191,18 +288,20 @@ mod native {
             Streams::{DataReader, InMemoryRandomAccessStream},
         },
         Win32::{
-            Foundation::SIZE,
+            Foundation::{GENERIC_READ, SIZE},
             Graphics::Gdi::{
                 BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS,
                 DeleteDC, DeleteObject, GetDIBits, GetObjectW, HBITMAP,
             },
+            Graphics::Imaging::*,
+            System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
             System::Com::{COINIT, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED},
             System::Com::{CoInitializeEx, CoUninitialize},
             UI::Shell::{
                 IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_THUMBNAILONLY,
             },
         },
-        core::HSTRING,
+        core::{HSTRING, Interface},
     };
 
     /// Shell handlers need a COM apartment, which GPUI's shared workers must not get.
@@ -285,6 +384,88 @@ mod native {
             straighten(&mut pixels);
             Bitmap::from_raw(width as u32, height as u32, pixels)
                 .context(tr!("Could not read the picture"))
+        }
+    }
+
+    pub fn decode(path: &Path, limit: Option<u32>) -> anyhow::Result<Bitmap> {
+        let name = HSTRING::from(path.as_os_str());
+        let orientation = orientation(path);
+        with_com(COINIT_MULTITHREADED, || {
+            // SAFETY: plain COM calls with valid arguments; the buffer has room for every row.
+            unsafe {
+                let factory: IWICImagingFactory =
+                    CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+                let frame = factory
+                    .CreateDecoderFromFilename(
+                        &name,
+                        None,
+                        GENERIC_READ,
+                        WICDecodeMetadataCacheOnDemand,
+                    )
+                    .and_then(|decoder| decoder.GetFrame(0))
+                    .context(tr!("Windows cannot read this kind of picture"))?;
+                let format = |source: &IWICBitmapSource| -> windows::core::Result<_> {
+                    let converter = factory.CreateFormatConverter()?;
+                    converter.Initialize(
+                        source,
+                        &GUID_WICPixelFormat32bppBGRA,
+                        WICBitmapDitherTypeNone,
+                        None,
+                        0.,
+                        WICBitmapPaletteTypeCustom,
+                    )?;
+                    converter.cast::<IWICBitmapSource>()
+                };
+                let source = match to_srgb(&factory, &frame) {
+                    Some(source) => source,
+                    None => format(&frame.cast()?)?,
+                };
+                let (mut width, mut height) = (0, 0);
+                source.GetSize(&mut width, &mut height)?;
+                ensure!(width > 0 && height > 0, tr!("Could not read the picture"));
+                let shape = match limit {
+                    Some(limit) if width.max(height) > limit => {
+                        fit((width.into(), height.into()), (limit, limit))
+                    }
+                    _ => (width, height),
+                };
+                let scaler = factory.CreateBitmapScaler()?;
+                scaler.Initialize(
+                    &source,
+                    shape.0,
+                    shape.1,
+                    WICBitmapInterpolationModeHighQualityCubic,
+                )?;
+                let mut pixels = vec![0u8; shape.0 as usize * shape.1 as usize * 4];
+                format(&scaler.cast()?)?.CopyPixels(std::ptr::null(), shape.0 * 4, &mut pixels)?;
+                let image = Bitmap::from_raw(shape.0, shape.1, pixels)
+                    .context(tr!("Could not read the picture"))?;
+                Ok(upright(image, orientation))
+            }
+        })
+    }
+
+    /// Pictures with their own color profile. None when there is nothing to change.
+    unsafe fn to_srgb(
+        factory: &IWICImagingFactory,
+        frame: &IWICBitmapFrameDecode,
+    ) -> Option<IWICBitmapSource> {
+        unsafe {
+            let own = factory.CreateColorContext().ok()?;
+            let mut count = 0;
+            frame
+                .GetColorContexts(&mut [Some(own.clone())], &mut count)
+                .ok()?;
+            if count == 0 {
+                return None;
+            }
+            let srgb = factory.CreateColorContext().ok()?;
+            srgb.InitializeFromExifColorSpace(1).ok()?;
+            let transform = factory.CreateColorTransformer().ok()?;
+            transform
+                .Initialize(frame, &own, &srgb, &GUID_WICPixelFormat32bppBGRA)
+                .ok()?;
+            transform.cast().ok()
         }
     }
 

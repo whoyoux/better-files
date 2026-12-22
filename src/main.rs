@@ -5,6 +5,8 @@ mod archive;
 mod bin;
 mod clipboard;
 mod commands;
+mod convert;
+mod converter;
 mod dragging;
 #[cfg(windows)]
 mod drives;
@@ -115,6 +117,7 @@ struct Browser {
     /// The status message that Undo belongs to.
     undo_offer: Option<String>,
     busy: bool,
+    converter: converter::Converter,
     favorites: Vec<(String, PathBuf)>,
     locations: Vec<(String, PathBuf)>,
     #[cfg(windows)]
@@ -159,8 +162,9 @@ impl Browser {
         })
         .detach();
         let weak = cx.weak_entity();
-        window.on_window_should_close(cx, move |_, cx| {
-            weak.upgrade().is_none_or(|e| !e.read(cx).busy)
+        window.on_window_should_close(cx, move |w, cx| {
+            weak.update(cx, |this, cx| this.may_quit(w, cx))
+                .unwrap_or(true)
         });
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -251,6 +255,7 @@ impl Browser {
             undo: Vec::new(),
             undo_offer: None,
             busy: false,
+            converter: Default::default(),
             favorites,
             locations,
             #[cfg(windows)]
@@ -307,6 +312,8 @@ impl Browser {
     }
     fn restart(&mut self, cx: &mut Context<Self>) {
         if self.busy
+            || self.converter.running()
+            || self.converter.open()
             || self.naming.is_some()
             || self.editing
             || self.tabs.iter().any(|page| page.tab.loading)
@@ -644,7 +651,7 @@ impl Browser {
     }
     fn close_tab(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() == 1 {
-            if !self.busy {
+            if self.may_quit(window, cx) {
                 window.remove_window();
             }
             return;

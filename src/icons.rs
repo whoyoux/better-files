@@ -25,6 +25,7 @@ icon_assets!(
         ListChecks,
         PackageOpen,
         Pencil,
+        RefreshCw,
         Scissors,
         SquarePlus,
         TextSearch,

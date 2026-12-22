@@ -17,14 +17,19 @@ fn check(control: &Control) -> Result<()> {
 }
 
 /// Work goes on in a hidden folder beside the result, so a failure leaves nothing behind.
-fn stage(folder: &Path) -> Result<tempfile::TempDir> {
+pub fn stage(folder: &Path) -> Result<tempfile::TempDir> {
     Ok(tempfile::Builder::new()
         .prefix(".better-files-")
         .tempdir_in(folder)?)
 }
 
 /// Moves the finished item into the folder under the first free name.
-fn place(item: &Path, folder: &Path, stem: &OsStr, extension: Option<&OsStr>) -> Result<PathBuf> {
+pub fn place(
+    item: &Path,
+    folder: &Path,
+    stem: &OsStr,
+    extension: Option<&OsStr>,
+) -> Result<PathBuf> {
     for n in 1.. {
         let mut name = stem.to_owned();
         if n > 1 {

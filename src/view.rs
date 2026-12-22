@@ -63,7 +63,11 @@ const SCROLLBAR: f32 = 14.;
 const ICON: f32 = 26.;
 const TILE_PICTURE: f32 = 88.;
 
-fn scrollbar<H: ScrollbarHandle + Clone>(id: &'static str, handle: &H, c: Colors) -> Div {
+pub(super) fn scrollbar<H: ScrollbarHandle + Clone>(
+    id: &'static str,
+    handle: &H,
+    c: Colors,
+) -> Div {
     div().absolute().inset_0().child(
         Scrollbar::vertical(handle)
             .id(id)
@@ -151,7 +155,7 @@ fn search_status(count: usize, search: &files::Search) -> String {
 }
 
 impl Browser {
-    fn picture(&self, entry: &files::Entry, side: f32, c: Colors) -> Div {
+    pub(super) fn picture(&self, entry: &files::Entry, side: f32, c: Colors) -> Div {
         let big = side > ICON;
         let mut thumbs = self.thumbs.borrow_mut();
         let (thumb, drawn) = (thumbs.get(entry), thumbs.side);
@@ -266,6 +270,7 @@ impl Browser {
         let directory = entry.directory;
         let archive = single && !directory && entry.kind == "ZIP";
         let searching = tab.search.is_some();
+        let browser = cx.weak_entity();
         element
             .when(directory, |row| self.drop_target(row, path.clone(), c, cx))
             .when(
@@ -306,7 +311,10 @@ impl Browser {
                     }
                 }),
             )
-            .context_menu(move |menu, _, _| {
+            .context_menu(move |menu, _, cx| {
+                let media = browser
+                    .read_with(cx, |this, _| this.can_convert())
+                    .unwrap_or(false);
                 let menu = menu.action_context(focus.clone());
                 menu.when(single, |menu| {
                     menu.menu_with_icon(tr!("Open"), glyph(L::FolderOpen, c), Box::new(OpenItem))
@@ -373,6 +381,13 @@ impl Browser {
                 .separator()
                 .when(single, |m| {
                     m.menu_with_icon(tr!("Rename…"), glyph(L::Pencil, c), Box::new(RenameItem))
+                })
+                .when(media, |m| {
+                    m.menu_with_icon(
+                        tr!("Convert…"),
+                        glyph(L::RefreshCw, c),
+                        Box::new(ConvertItems),
+                    )
                 })
                 .menu_with_icon(
                     tr!("Compress to ZIP"),
@@ -1154,9 +1169,11 @@ impl Render for Browser {
             .id("details")
             .track_focus(&self.focus)
             // Shortcuts must not reach the list behind an open panel.
-            .when(self.info.is_none() && self.preview.is_none(), |s| {
-                s.key_context("FileList")
-            })
+            .when(
+                self.info.is_none() && self.preview.is_none() && !self.converter.open(),
+                |s| s.key_context("FileList"),
+            )
+            .on_action(cx.listener(|this, _: &ConvertItems, _, cx| this.begin_convert(cx)))
             .on_action(cx.listener(|this, _: &CompressItems, _, cx| this.compress(cx)))
             .on_action(cx.listener(|this, _: &ExtractItem, _, cx| this.extract(cx)))
             .on_action(cx.listener(|this, _: &PreviewItem, w, cx| this.press_space(w, cx)))
@@ -1255,8 +1272,8 @@ impl Render for Browser {
             .bg(c.bg)
             .text_color(c.fg)
             .text_size(px(13.))
-            .on_action(cx.listener(|this, _: &Quit, _, cx| {
-                if !this.busy {
+            .on_action(cx.listener(|this, _: &Quit, w, cx| {
+                if this.may_quit(w, cx) {
                     cx.quit();
                 }
             }))
@@ -1305,6 +1322,10 @@ impl Render for Browser {
                 }
                 if this.preview.is_some() {
                     this.preview_key(&event.keystroke.key, w, cx);
+                    return;
+                }
+                if this.converter.open() {
+                    this.converter_key(&event.keystroke.key, w, cx);
                     return;
                 }
                 if event.keystroke.key == "escape" {
@@ -1387,6 +1408,8 @@ impl Render for Browser {
                                 .text_color(c.ink)
                                 .child(if self.restarting {
                                     tr!("Restarting…")
+                                } else if self.converter.running() || self.converter.open() {
+                                    tr!("Waiting for the conversion…")
                                 } else if self.busy
                                     || self.naming.is_some()
                                     || self.editing
@@ -1454,6 +1477,7 @@ impl Render for Browser {
                                 }),
                         )
                     })
+                    .children(self.converter_chip(c, cx))
                     .child(div().flex_1())
                     .when_some(
                         self.repo(self.active)
@@ -1485,5 +1509,6 @@ impl Render for Browser {
                     .as_ref()
                     .map(|open| self.preview_panel(open, c, window, cx)),
             )
+            .children(self.converter_panel(c, cx))
     }
 }

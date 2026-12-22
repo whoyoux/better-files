@@ -30,6 +30,7 @@ Right-click an item to open it, choose an application, open it in your editor or
 - If a name is taken, choose Keep Both, Replace or Skip. Replace moves the existing item to the system Trash. Folders are replaced whole, not merged. A same-folder copy gets a new name.
 - Moving to another volume copies the item, checks the copy, then removes the original. The status bar shows progress for anything that has to be copied. Cancel stops it, even partway through a large file. Completed items remain in place.
 - Compress to ZIP packs the selection beside it, without `.DS_Store` files. Extract Here unpacks a ZIP into its folder, and into a new folder if it holds several items. Files from a downloaded archive keep the system's download mark. Archives with a password are not supported.
+- Convert… turns photos into JPG, WebP or PNG, and videos into MP4 (H.264 or H.265), WebM, GIF or sound alone, with a chosen resolution, quality, frame rate and folder. The window shows progress and sizes before and after. Minimize it and the progress moves to the status bar while you keep working. Originals stay. Photos are read by the system, so HEIC and camera raw files work wherever the system opens them. Videos use the graphics hardware through the included ffmpeg.
 - Undo puts moved, renamed and deleted items back, and sends copies and new items to the system Trash. It covers the last 50 actions since launch and never replaces a newer file. Items that Replace moved to the Trash stay there.
 - Inside a Git repository, changed files get a letter: M modified, A added, U untracked, R renamed, ! conflict. A dot marks folders with changes inside, and the status bar names the branch. This needs Git installed. Programs configured by the repository itself are never run.
 - Open folders refresh by themselves when another app changes them. Refresh manually if a network drive does not report changes.
@@ -62,6 +63,7 @@ Type the start of a name to jump to it. Use arrows, Home and End to select, Ente
 | List or grid | ⌘⇧G | Ctrl+Shift+G | `grid` |
 | Two panes | ⌘\\ | Ctrl+\\ | `split` |
 | Other pane | Tab | Tab | `files.pane` |
+| Convert photos and videos | ⌘⇧E | Ctrl+Shift+E | `files.convert` |
 | Preview | Space | Space | `files.preview` |
 | Properties | ⌘I | Alt+Enter | `files.properties` |
 | Edit path | ⌘L | Ctrl+L | `address` |
@@ -97,6 +99,8 @@ Open in Terminal starts Terminal on macOS and Windows Terminal or PowerShell on 
 
 ## Development
 
+Converting videos needs ffmpeg. `bash scripts/ffmpeg.sh` builds the included one into `target/ffmpeg`. On macOS debug builds also use the one from Homebrew.
+
 ```sh
 cargo fmt --all --check
 cargo test --locked
@@ -105,4 +109,4 @@ cargo clippy --locked --all-targets -- -D warnings
 
 See the [initial scan measurements](docs/performance.md). The [production workflow](docs/releases.md) creates the version tag and publishes the verified downloads on GitHub Releases. Windows installers are unsigned.
 
-[MIT](LICENSE) · [Lucide notices](assets/LICENSE-LUCIDE) · Application and package ID `dev.whxx.betterfiles`
+[MIT](LICENSE) · [Lucide notices](assets/LICENSE-LUCIDE) · [ffmpeg licenses](assets/LICENSE-FFMPEG.txt) · Application and package ID `dev.whxx.betterfiles`
