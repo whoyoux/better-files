@@ -21,6 +21,7 @@ actions!(
         RenameItem,
         NewFolder,
         SelectItems,
+        UndoItems,
         Address,
         Filter,
         NewTab,
@@ -83,6 +84,7 @@ pub fn bind(cx: &mut App) {
     bind("files.copy", "cmd-c", "ctrl-c", Box::new(CopyItems));
     bind("files.paste", "cmd-v", "ctrl-v", Box::new(PasteItems));
     bind("files.cut", "cmd-x", "ctrl-x", Box::new(CutItems));
+    bind("files.undo", "cmd-z", "ctrl-z", Box::new(UndoItems));
     bind("files.new", "cmd-n", "ctrl-n", Box::new(NewFile));
     bind("address", "cmd-l", "ctrl-l", Box::new(Address));
     bind("filter", "cmd-f", "ctrl-f", Box::new(Filter));

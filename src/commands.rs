@@ -1,5 +1,7 @@
 use super::*;
+use jobs::{Job, Kind};
 use std::path::Path;
+use transfer::Report;
 
 pub(super) enum NameAction {
     File,
@@ -71,34 +73,21 @@ impl Browser {
         if self.busy || self.restarting || paths.is_empty() {
             return;
         }
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.cancel_transfer = Some(cancel.clone());
-        let mut folders = vec![destination.clone()];
-        let mut redirects = Vec::new();
-        if moving {
-            for path in &paths {
-                if let Some(name) = path.file_name()
-                    && self.tabs.iter().any(|page| page.tab.path.starts_with(path))
-                {
-                    redirects.push((path.clone(), destination.join(name)));
-                }
-                if let Some(parent) = path.parent()
-                    && !folders.iter().any(|p| p == parent)
-                {
-                    folders.push(parent.to_owned());
-                }
-            }
-        }
+        let folders = vec![destination.clone()];
         self.run_job(
-            if moving { "Moving…" } else { "Copying…" },
-            Some(format!(
-                "{} to {}",
-                if moving { "Moved" } else { "Copied" },
-                destination.display()
-            )),
-            folders,
-            redirects,
-            move || transfer::transfer(&paths, &destination, moving, &cancel),
+            Job {
+                label: if moving { "Moving…" } else { "Copying…" },
+                done: Some(format!(
+                    "{} to {}",
+                    if moving { "Moved" } else { "Copied" },
+                    destination.display()
+                )),
+                kind: if moving { Kind::Move } else { Kind::Copy },
+                folders,
+                undoing: None,
+            },
+            Arc::default(),
+            move |control| transfer::transfer(&paths, &destination, moving, control),
             cx,
         );
     }
@@ -127,7 +116,6 @@ impl Browser {
             "the Trash"
         };
         let paths = selection.clone();
-        let folder = self.tab().path.clone();
         let answer = w.prompt(
             PromptLevel::Warning,
             &format!("Move {items} to {bin}?"),
@@ -138,29 +126,7 @@ impl Browser {
         cx.spawn(async move |weak, cx| {
             if answer.await == Ok(1) {
                 let _ = weak.update(cx, |this, cx| {
-                    this.run_job(
-                        "Moving to Trash…",
-                        None,
-                        vec![folder.clone()],
-                        paths
-                            .iter()
-                            .filter(|p| this.tabs.iter().any(|page| page.tab.path.starts_with(p)))
-                            .map(|p| (p.clone(), folder.clone()))
-                            .collect(),
-                        move || {
-                            let context = trash::TrashContext::new();
-                            #[cfg(target_os = "macos")]
-                            let context = {
-                                use trash::macos::{DeleteMethod, TrashContextExtMacos};
-                                let mut native = context;
-                                native.set_delete_method(DeleteMethod::NsFileManager);
-                                native
-                            };
-                            context.delete_all(paths)?;
-                            Ok(vec![])
-                        },
-                        cx,
-                    )
+                    this.trash_paths(paths.into_iter().collect(), None, None, cx)
                 });
             }
         })
@@ -222,102 +188,50 @@ impl Browser {
         let action = self.naming.take().unwrap();
         self.focus.focus(w, cx);
         self.run_job(
-            match action {
-                NameAction::File => "Creating file…",
-                NameAction::Folder => "Creating folder…",
-                NameAction::Rename(_) => "Renaming…",
+            Job {
+                label: match action {
+                    NameAction::File => "Creating file…",
+                    NameAction::Folder => "Creating folder…",
+                    NameAction::Rename(_) => "Renaming…",
+                },
+                done: match &action {
+                    NameAction::Rename(source) => source
+                        .file_name()
+                        .map(|name| format!("Renamed from “{}”", name.to_string_lossy())),
+                    _ => Some("Created".into()),
+                },
+                kind: match action {
+                    NameAction::Rename(_) => Kind::Move,
+                    _ => Kind::Create,
+                },
+                folders: vec![folder],
+                undoing: None,
             },
-            None,
-            vec![folder],
-            match &action {
-                NameAction::Rename(source) => vec![(source.clone(), target.clone())],
-                _ => vec![],
-            },
-            move || {
-                match action {
-                    NameAction::File => {
-                        std::fs::File::create_new(&target)?;
-                    }
-                    NameAction::Folder => std::fs::create_dir(&target)?,
-                    NameAction::Rename(source) if source != target => {
-                        rename::rename(&source, &target)?
-                    }
-                    NameAction::Rename(_) => {}
-                }
-                Ok(vec![target])
+            Arc::default(),
+            move |_| {
+                Report::collect(|done| {
+                    let source = match action {
+                        NameAction::File => {
+                            std::fs::File::create_new(&target)?;
+                            target.clone()
+                        }
+                        NameAction::Folder => {
+                            std::fs::create_dir(&target)?;
+                            target.clone()
+                        }
+                        NameAction::Rename(source) => {
+                            if source == target {
+                                return Ok(());
+                            }
+                            rename::rename(&source, &target)?;
+                            source
+                        }
+                    };
+                    done.push((source, target));
+                    Ok(())
+                })
             },
             cx,
         );
-    }
-
-    fn run_job(
-        &mut self,
-        label: &'static str,
-        done: Option<String>,
-        folders: Vec<PathBuf>,
-        redirects: Vec<(PathBuf, PathBuf)>,
-        task: impl FnOnce() -> anyhow::Result<Vec<PathBuf>> + Send + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy || self.restarting {
-            return;
-        }
-        self.busy = true;
-        self.message = Some(label.into());
-        let generation = self.tab().generation;
-        let worker = cx.background_executor().spawn(async move { task() });
-        cx.spawn(async move |weak, cx| {
-            let result = worker.await;
-            let _ = weak.update(cx, |this, cx| {
-                this.busy = false;
-                this.cancel_transfer = None;
-                this.message = match &result {
-                    Ok(items) if items.is_empty() => None,
-                    Ok(items) => done.map(|done| match items.as_slice() {
-                        [item] => format!(
-                            "“{}” · {done}",
-                            item.file_name().unwrap_or_default().to_string_lossy()
-                        ),
-                        _ => format!("{} items · {done}", items.len()),
-                    }),
-                    Err(e) => Some(format!("{e:#}")),
-                };
-                for i in 0..this.tabs.len() {
-                    let tab = &mut this.tabs[i].tab;
-                    if let Ok(created) = &result
-                        && let Some((from, to)) = redirects
-                            .iter()
-                            .find(|(from, _)| tab.path.starts_with(from))
-                    {
-                        // Deleting an ancestor returns its open tabs to the surviving parent.
-                        tab.path = if created.is_empty() || tab.path == *from {
-                            to.clone()
-                        } else {
-                            to.join(tab.path.strip_prefix(from).unwrap())
-                        };
-                        tab.entries.clear();
-                        tab.visible.clear();
-                        tab.select([]);
-                        this.reload_page(i, cx);
-                        continue;
-                    }
-                    if !folders.contains(&tab.path) {
-                        continue;
-                    }
-                    if tab.generation == generation
-                        && let Ok(created) = &result
-                        && created
-                            .first()
-                            .is_some_and(|p| p.parent() == Some(&tab.path))
-                    {
-                        tab.select(created.iter().cloned());
-                    }
-                    this.reload_page(i, cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
     }
 }

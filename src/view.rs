@@ -726,6 +726,7 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &CopyItems, _w, cx| this.copy_items(false, cx)))
             .on_action(cx.listener(|this, _: &TrashItems, w, cx| this.trash(w, cx)))
             .on_action(cx.listener(|this, _: &RenameItem, w, cx| this.rename_selected(w, cx)))
+            .on_action(cx.listener(|this, _: &UndoItems, _, cx| this.undo(cx)))
             .on_action(cx.listener(|this, _: &SelectItems, _, cx| {
                 this.current().select_all();
                 cx.notify();
@@ -760,6 +761,7 @@ impl Render for Browser {
                     .menu("New Folder…", Box::new(NewFolder))
                     .menu("New File…", Box::new(NewFile))
                     .separator()
+                    .menu("Undo", Box::new(UndoItems))
                     .menu("Paste", Box::new(PasteItems))
                     .menu("Copy Folder Path", Box::new(CopyPath))
                     .separator()
@@ -918,14 +920,33 @@ impl Render for Browser {
                         )
                     })
                     .child(div().truncate().child(status))
-                    .when_some(self.cancel_transfer.clone(), |s, cancel| {
+                    .when(
+                        self.undo_offer.is_some() && self.undo_offer == self.message,
+                        |s| {
+                            s.child(
+                                line()
+                                    .id("undo")
+                                    .flex_shrink_0()
+                                    .cursor_pointer()
+                                    .text_color(c.ink)
+                                    .child("Undo")
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        this.focus.focus(w, cx);
+                                        this.undo(cx)
+                                    })),
+                            )
+                        },
+                    )
+                    .when_some(self.transfer.clone(), |s, control| {
                         s.child(
                             line()
                                 .id("cancel-transfer")
                                 .text_color(c.ink)
                                 .cursor_pointer()
                                 .child("Cancel")
-                                .on_click(move |_, _, _| cancel.store(true, Ordering::Relaxed)),
+                                .on_click(move |_, _, _| {
+                                    control.cancel.store(true, Ordering::Relaxed)
+                                }),
                         )
                     })
                     .child(div().flex_1())

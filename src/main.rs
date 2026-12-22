@@ -5,6 +5,7 @@ mod dragging;
 #[cfg(windows)]
 mod drives;
 mod files;
+mod jobs;
 mod marquee;
 mod rename;
 mod settings;
@@ -69,7 +70,10 @@ struct Browser {
     naming: Option<NameAction>,
     message: Option<String>,
     cut: Option<(u64, std::collections::BTreeSet<PathBuf>)>,
-    cancel_transfer: Option<Arc<AtomicBool>>,
+    transfer: Option<Arc<transfer::Control>>,
+    undo: Vec<jobs::Undo>,
+    /// The status message that Undo belongs to.
+    undo_offer: Option<String>,
     busy: bool,
     favorites: Vec<(String, PathBuf)>,
     locations: Vec<(String, PathBuf)>,
@@ -188,7 +192,9 @@ impl Browser {
             naming: None,
             message: None,
             cut: None,
-            cancel_transfer: None,
+            transfer: None,
+            undo: Vec::new(),
+            undo_offer: None,
             busy: false,
             favorites,
             locations,

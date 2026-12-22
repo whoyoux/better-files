@@ -6,12 +6,56 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+/// Shared between the worker and the status bar.
+#[derive(Default)]
+pub struct Control {
+    pub cancel: AtomicBool,
+}
+
+/// What an operation finished, even if it then failed or was canceled.
+#[derive(Default)]
+pub struct Report {
+    /// Source and resulting path of each completed item.
+    pub done: Vec<(PathBuf, PathBuf)>,
+    pub error: Option<anyhow::Error>,
+}
+
+impl Report {
+    pub fn collect(work: impl FnOnce(&mut Vec<(PathBuf, PathBuf)>) -> Result<()>) -> Self {
+        let mut done = Vec::new();
+        let error = work(&mut done).err();
+        Self { done, error }
+    }
+}
+
+/// Move each item to an exact path, never replacing anything.
+pub fn move_pairs(pairs: Vec<(PathBuf, PathBuf)>, control: &Control) -> Report {
+    Report::collect(|done| {
+        for (from, to) in pairs {
+            check(&control.cancel)?;
+            rename(&from, &to)?;
+            done.push((from, to));
+        }
+        Ok(())
+    })
+}
+
 pub fn transfer(
     sources: &[PathBuf],
     destination: &Path,
     moving: bool,
+    control: &Control,
+) -> Report {
+    Report::collect(|done| run(sources, destination, moving, &control.cancel, done))
+}
+
+fn run(
+    sources: &[PathBuf],
+    destination: &Path,
+    moving: bool,
     cancel: &AtomicBool,
-) -> Result<Vec<PathBuf>> {
+    completed: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<()> {
     let folder = destination.canonicalize()?;
     ensure!(folder.is_dir(), "Choose a destination folder");
     let mut jobs = Vec::new();
@@ -48,7 +92,6 @@ pub fn transfer(
         jobs.push((source, target));
     }
 
-    let mut completed = Vec::new();
     for (source, target) in jobs {
         check(cancel)?;
         if moving {
@@ -68,9 +111,9 @@ pub fn transfer(
             check(cancel)?;
             rename(&item, &target)?;
         }
-        completed.push(target);
+        completed.push((source.to_owned(), target));
     }
-    Ok(completed)
+    Ok(())
 }
 
 fn check(cancel: &AtomicBool) -> Result<()> {
@@ -213,16 +256,42 @@ fn duplicate_folder_rejects_descendants_and_keeps_links() -> Result<()> {
     fs::write(child.join("text"), "contents")?;
     #[cfg(unix)]
     std::os::unix::fs::symlink("missing", source.join("link"))?;
-    let cancel = AtomicBool::new(false);
+    let control = Control::default();
     let sources = std::slice::from_ref(&source);
-    assert!(transfer(sources, &child, false, &cancel).is_err());
+    assert!(transfer(sources, &child, false, &control).error.is_some());
     let copy = dir.path().join("notes.v1 copy");
-    assert_eq!(
-        transfer(sources, dir.path(), false, &cancel)?,
-        std::slice::from_ref(&copy)
-    );
+    let report = transfer(sources, dir.path(), false, &control);
+    assert!(report.error.is_none());
+    assert_eq!(report.done, [(source.clone(), copy.clone())]);
     assert_eq!(fs::read(copy.join("child/text"))?, b"contents");
     #[cfg(unix)]
     assert_eq!(fs::read_link(copy.join("link"))?, Path::new("missing"));
+    Ok(())
+}
+
+#[test]
+fn undoing_a_move_never_replaces_a_newer_file() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let folder = dir.path().join("folder");
+    fs::create_dir(&folder)?;
+    let sources = ["a", "b"].map(|name| dir.path().join(name));
+    for path in &sources {
+        fs::write(path, "original")?;
+    }
+    let control = Control::default();
+    let moved = transfer(&sources, &folder, true, &control);
+    assert!(moved.error.is_none());
+    fs::write(&sources[1], "newer")?;
+    let back = moved
+        .done
+        .into_iter()
+        .map(|(from, to)| (to, from))
+        .collect();
+    let undone = move_pairs(back, &control);
+    assert!(undone.error.is_some());
+    assert_eq!(undone.done.len(), 1);
+    assert_eq!(fs::read(&sources[0])?, b"original");
+    assert_eq!(fs::read(&sources[1])?, b"newer");
+    assert_eq!(fs::read(folder.join("b"))?, b"original");
     Ok(())
 }

@@ -25,6 +25,7 @@ Right-click an item to open it, choose an application, reveal it in Finder or Ex
 - Drag a name or icon onto a folder, tab, sidebar location or breadcrumb to move. Hold Option on Mac or Ctrl on Windows to copy. A label by the pointer names the destination and says whether the drop moves or copies. Only the receiving folder is outlined, and the status bar confirms where the items went. Escape cancels. Incoming files from other apps are copied. macOS also supports dragging files out of the window.
 - Cut applies within Better Files while the clipboard remains unchanged. Press Escape to cancel a cut. Across volumes, copy first and verify the result before trashing the originals.
 - Existing files are never replaced. A same-folder copy gets a new name. Cancel stops a transfer between files. Completed items remain in place.
+- Undo puts moved and renamed items back, and sends copies and new items to the system Trash. It covers the last 50 actions since launch and never replaces a newer file. Restore deleted items from the Trash itself.
 - File operations refresh affected tabs. Refresh manually after external changes. Recursive search and live watching are still planned.
 
 ## Run from source
@@ -49,6 +50,7 @@ Use arrows to select, Enter or double-click to open, Backspace to go up and Esca
 | Move to Trash or Recycle Bin | ⌘⌫ | Delete | `files.trash` |
 | Select all visible items | ⌘A | Ctrl+A | `files.select_all` |
 | Copy / cut / paste | ⌘C / ⌘X / ⌘V | Ctrl+C / Ctrl+X / Ctrl+V | `files.copy`, `files.cut`, `files.paste` |
+| Undo a move, rename, copy or new item | ⌘Z | Ctrl+Z | `files.undo` |
 | Edit path | ⌘L | Ctrl+L | `address` |
 | Filter this folder | ⌘F | Ctrl+F | `filter` |
 | New tab | ⌘T | Ctrl+T | `new_tab` |
