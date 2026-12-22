@@ -46,23 +46,28 @@ pub(super) fn frame(bitmap: image::RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(bitmap)]))
 }
 
+/// None if the bytes do not start with a UTF-16 mark.
+pub(super) fn utf16(bytes: &[u8]) -> Option<String> {
+    let decode = match bytes {
+        [0xff, 0xfe, ..] => u16::from_le_bytes,
+        [0xfe, 0xff, ..] => u16::from_be_bytes,
+        _ => return None,
+    };
+    let units: Vec<_> = bytes[2..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| decode(*pair))
+        .collect();
+    Some(String::from_utf16_lossy(&units))
+}
+
 /// None if the bytes do not look like text.
 fn text(mut bytes: Vec<u8>) -> Option<(String, bool)> {
     let mut cut = bytes.len() > TEXT_LIMIT;
     bytes.truncate(TEXT_LIMIT);
-    let wide = |decode: fn([u8; 2]) -> u16| {
-        let units: Vec<_> = bytes[2..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| decode(*pair))
-            .collect();
-        String::from_utf16_lossy(&units)
-    };
-    let text = if bytes.starts_with(&[0xff, 0xfe]) {
-        wide(u16::from_le_bytes)
-    } else if bytes.starts_with(&[0xfe, 0xff]) {
-        wide(u16::from_be_bytes)
+    let text = if let Some(text) = utf16(&bytes) {
+        text
     } else if bytes.contains(&0) {
         return None;
     } else {
@@ -167,6 +172,7 @@ impl Browser {
         let Some(row) = tab.cursor() else { return };
         let entry = tab.row(row);
         let path = entry.path.clone();
+        let wanted = entry.hit.as_ref().and_then(|_| search::pattern(&tab.query));
         let detail = match entry.size {
             Some(size) => format!("{} · {}", entry.kind, files::bytes(size)),
             None => entry.kind.clone(),
@@ -215,13 +221,20 @@ impl Browser {
                                 .unwrap_or_default()
                                 .to_string_lossy()
                                 .into_owned();
+                            let found = wanted
+                                .and_then(|wanted| wanted.find(text.as_bytes()))
+                                .map(|found| found.range());
                             let editor = cx.new(|cx| {
-                                EditorState::new(w, cx)
+                                let mut editor = EditorState::new(w, cx)
                                     .language(language)
                                     .line_number(true)
                                     .folding(false)
                                     .soft_wrap(true)
-                                    .default_value(text)
+                                    .default_value(text);
+                                if let Some(found) = found {
+                                    editor.set_selected_range(found, cx);
+                                }
+                                editor
                             });
                             Shown::Text(editor, cut)
                         }

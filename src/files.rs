@@ -24,7 +24,28 @@ pub struct Entry {
     pub directory: bool,
     pub hidden: bool,
     pub link: bool,
+    /// Where a search in file contents found the text.
+    pub hit: Option<Hit>,
     key: String,
+}
+
+#[derive(Clone)]
+pub struct Hit {
+    pub line: usize,
+    pub text: String,
+    /// The found part of the text.
+    pub mark: std::ops::Range<usize>,
+}
+
+/// Where the text in the filter box is looked for.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Scope {
+    #[default]
+    Folder,
+    /// Names in this folder and below.
+    Names,
+    /// Text inside files in this folder and below.
+    Contents,
 }
 
 impl Entry {
@@ -40,14 +61,21 @@ impl Entry {
     }
 
     pub fn read(item: &fs::DirEntry) -> Self {
-        let path = item.path();
-        let name = item.file_name().to_string_lossy().into_owned();
-        let meta = item.metadata().ok();
+        Self::new(item.path(), item.metadata().ok(), Self::is_hidden(item))
+    }
+
+    /// The metadata must describe a link itself, not its target.
+    pub fn new(path: PathBuf, meta: Option<fs::Metadata>, hidden: bool) -> Self {
+        let name = path
+            .file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+            .into_owned();
         let link = meta.as_ref().is_some_and(|m| m.is_symlink());
         let directory = if link {
             path.is_dir()
         } else {
-            item.file_type().is_ok_and(|t| t.is_dir())
+            meta.as_ref().is_some_and(|m| m.is_dir())
         };
         let kind = if link {
             "Link".into()
@@ -64,10 +92,11 @@ impl Entry {
             key: name.to_lowercase(),
             name,
             directory,
-            hidden: Self::is_hidden(item),
+            hidden,
             link,
             size: meta.as_ref().filter(|m| m.is_file()).map(|m| m.len()),
             modified: meta.and_then(|m| m.modified().ok()),
+            hit: None,
         }
     }
 
@@ -130,8 +159,7 @@ pub struct Tab {
     pub back: Vec<PathBuf>,
     pub forward: Vec<PathBuf>,
     pub query: String,
-    /// Look below this folder too.
-    pub deep: bool,
+    pub scope: Scope,
     pub search: Option<Search>,
     pub column: Column,
     pub descending: bool,
@@ -157,7 +185,7 @@ impl Tab {
             back: vec![],
             forward: vec![],
             query: String::new(),
-            deep: false,
+            scope: Scope::Folder,
             search: None,
             column: Column::Name,
             descending: false,
@@ -167,7 +195,7 @@ impl Tab {
         }
     }
     pub fn wants_search(&self) -> bool {
-        self.deep && !self.query.is_empty()
+        self.scope != Scope::Folder && !self.query.is_empty()
     }
     /// What the list shows: search results if there are any, else the folder.
     pub fn rows(&self) -> &[Entry] {
@@ -175,11 +203,13 @@ impl Tab {
     }
     pub fn rebuild(&mut self, hidden: bool) {
         let q = self.query.to_lowercase();
+        // A result found by its contents can have any name.
+        let named = self.search.is_none() || self.scope != Scope::Contents;
         self.visible = self
             .rows()
             .iter()
             .enumerate()
-            .filter(|(_, e)| (hidden || !e.hidden) && e.matches(&q))
+            .filter(|(_, e)| (hidden || !e.hidden) && (!named || e.matches(&q)))
             .map(|(i, _)| i)
             .collect();
         if self.column != Column::Name || self.descending {

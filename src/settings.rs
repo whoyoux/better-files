@@ -31,6 +31,7 @@ actions!(
         Address,
         Filter,
         SearchBelow,
+        SearchContents,
         ShowInFolder,
         NewTab,
         CloseTab,
@@ -114,6 +115,12 @@ pub fn bind(cx: &mut App) {
         "cmd-shift-f",
         "ctrl-shift-f",
         Box::new(SearchBelow),
+    );
+    bind(
+        "search.contents",
+        "cmd-alt-f",
+        "ctrl-alt-f",
+        Box::new(SearchContents),
     );
     bind("new_tab", "cmd-t", "ctrl-t", Box::new(NewTab));
     bind("close_tab", "cmd-w", "ctrl-w", Box::new(CloseTab));

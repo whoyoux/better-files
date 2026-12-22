@@ -1,7 +1,7 @@
 use super::*;
 use chrono::{DateTime, Local};
 use dragging::{DragPreview, DraggedFiles};
-use files::Column;
+use files::{Column, Scope};
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::{
     component::{
@@ -137,7 +137,7 @@ fn search_status(count: usize, search: &files::Search) -> String {
         format!("{found}   ·   Searching, {checked} checked")
     } else if skipped > 0 {
         let s = if skipped == 1 { "" } else { "s" };
-        format!("{found}   ·   {skipped} folder{s} not searched")
+        format!("{found}   ·   {skipped} item{s} not searched")
     } else {
         found
     }
@@ -366,12 +366,31 @@ impl Browser {
             .when_some(below, |s, below| {
                 s.child(
                     div()
-                        .flex_1()
+                        .when(entry.hit.is_none(), |s| s.flex_1())
                         .min_w(px(60.))
                         .truncate()
                         .text_size(px(12.))
                         .text_color(c.low)
                         .child(below),
+                )
+            })
+            .when_some(entry.hit.as_ref(), |s, hit| {
+                let number = format!("{}: ", hit.line);
+                let mark = hit.mark.start + number.len()..hit.mark.end + number.len();
+                let style = HighlightStyle {
+                    color: Some(c.ink.into()),
+                    font_weight: Some(FontWeight::SEMIBOLD),
+                    ..Default::default()
+                };
+                s.child(
+                    div()
+                        .flex_1()
+                        .min_w(px(120.))
+                        .truncate()
+                        .text_size(px(12.))
+                        .child(
+                            StyledText::new(number + &hit.text).with_highlights([(mark, style)]),
+                        ),
                 )
             })
             .when(entry.link, |s| {
@@ -627,8 +646,21 @@ impl Browser {
             )
             .child(
                 tool("Search subfolders", assets::IconName::FolderTree, c)
-                    .when(tab.deep, |s| s.bg(c.pick).text_color(c.ink))
-                    .on_click(cx.listener(|this, _, w, cx| this.toggle_deep(w, cx))),
+                    .when(tab.scope == Scope::Names, |s| {
+                        s.bg(c.pick).text_color(c.ink)
+                    })
+                    .on_click(cx.listener(|this, _, w, cx| this.toggle_scope(Scope::Names, w, cx))),
+            )
+            .child(
+                tool(
+                    "Search in files, except those Git ignores",
+                    assets::IconName::TextSearch,
+                    c,
+                )
+                .when(tab.scope == Scope::Contents, |s| {
+                    s.bg(c.pick).text_color(c.ink)
+                })
+                .on_click(cx.listener(|this, _, w, cx| this.toggle_scope(Scope::Contents, w, cx))),
             )
     }
     fn tab_bar(&self, c: Colors, dark: bool, cx: &mut Context<Self>) -> impl IntoElement {
@@ -867,7 +899,7 @@ impl Render for Browser {
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(|this, _, w, cx| {
                                 cx.stop_propagation();
-                                this.set_deep(true, w, cx);
+                                this.set_scope(Scope::Names, w, cx);
                             })),
                     )
                 })
@@ -910,11 +942,14 @@ impl Render for Browser {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::start_marquee))
             .child(content)
             .child(Self::marquee_overlay(rectangle, c.ink, cx))
-            .child(scrollbar(
-                "files-scrollbar",
-                &self.tabs[self.active].scroll,
-                c,
-            ));
+            // An empty list leaves the size of the previous one behind.
+            .when(count > 0, |s| {
+                s.child(scrollbar(
+                    "files-scrollbar",
+                    &self.tabs[self.active].scroll,
+                    c,
+                ))
+            });
         let list_focus = self.focus.clone();
         let details = div()
             .id("details")
@@ -1079,7 +1114,12 @@ impl Render for Browser {
             }))
             .on_action(cx.listener(|this, _: &SearchBelow, w, cx| {
                 if this.naming.is_none() {
-                    this.set_deep(true, w, cx);
+                    this.set_scope(Scope::Names, w, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SearchContents, w, cx| {
+                if this.naming.is_none() {
+                    this.set_scope(Scope::Contents, w, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleHidden, _, cx| this.toggle_hidden(cx)))

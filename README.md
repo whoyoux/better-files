@@ -65,6 +65,7 @@ Type the start of a name to jump to it. Use arrows, Home and End to select, Ente
 | Edit path | ⌘L | Ctrl+L | `address` |
 | Filter this folder | ⌘F | Ctrl+F | `filter` |
 | Search subfolders | ⌘⇧F | Ctrl+Shift+F | `search` |
+| Search in files | ⌥⌘F | Ctrl+Alt+F | `search.contents` |
 | New tab | ⌘T | Ctrl+T | `new_tab` |
 | Close tab | ⌘W | Ctrl+W | `close_tab` |
 | Back / forward | ⌘[ / ⌘] | Alt+Left / Right | `back`, `forward` |

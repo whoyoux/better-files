@@ -6,7 +6,12 @@ use gpui_kit::{
 use std::borrow::Cow;
 
 // An icon that is in neither bundle draws nothing, without any error.
-icon_assets!(Extra, [FolderPlus, FolderTree, GitBranch, LayoutGrid, List]);
+icon_assets!(
+    Extra,
+    [
+        FolderPlus, FolderTree, GitBranch, LayoutGrid, List, TextSearch
+    ]
+);
 
 pub struct Icons;
 
