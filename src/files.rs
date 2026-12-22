@@ -141,11 +141,38 @@ pub fn scan(
     Ok(entries)
 }
 
+/// Compares numbers inside names by value, so "file 2" comes before "file 10".
+fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    let (mut a, mut b) = (a.as_bytes(), b.as_bytes());
+    loop {
+        // Up to here both are the same.
+        let same = a
+            .iter()
+            .zip(b)
+            .take_while(|(a, b)| a == b && !a.is_ascii_digit());
+        let same = same.count();
+        (a, b) = (&a[same..], &b[same..]);
+        let digits = |s: &[u8]| s.iter().take_while(|c| c.is_ascii_digit()).count();
+        let (in_a, in_b) = (digits(a), digits(b));
+        if in_a == 0 || in_b == 0 {
+            return a.cmp(b);
+        }
+        let ((x, rest_a), (y, rest_b)) = (a.split_at(in_a), b.split_at(in_b));
+        let zeros = |number: &[u8]| number.iter().take_while(|c| **c == b'0').count();
+        let (x, y) = (&x[zeros(x)..], &y[zeros(y)..]);
+        let order = x.len().cmp(&y.len()).then(x.cmp(y));
+        if order.is_ne() {
+            return order;
+        }
+        (a, b) = (rest_a, rest_b);
+    }
+}
+
 pub fn sort_entries(entries: &mut [Entry]) {
     entries.sort_unstable_by(|a, b| {
         b.directory
             .cmp(&a.directory)
-            .then_with(|| a.key.cmp(&b.key))
+            .then_with(|| natural(&a.key, &b.key))
             .then_with(|| a.path.cmp(&b.path))
     });
 }
@@ -361,4 +388,14 @@ fn browse_a_project_and_filter_without_losing_the_selected_file() -> io::Result<
     assert_eq!(tab.cursor(), Some(0));
     assert_eq!(tab.row(0).size, Some(5));
     Ok(())
+}
+
+#[test]
+fn numbers_in_names_sort_by_value() {
+    let sorted = [
+        "a", "a 2", "a 02b", "a 10", "a 10.5", "a10", "b1x", "b1y", "ż",
+    ];
+    for pair in sorted.windows(2) {
+        assert!(natural(pair[0], pair[1]).is_lt(), "{pair:?}");
+    }
 }
