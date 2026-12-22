@@ -249,6 +249,7 @@ impl Browser {
         let single = !selected || tab.selected.len() == 1;
         let focus = self.focus.clone();
         let directory = entry.directory;
+        let archive = single && !directory && entry.kind == "ZIP";
         let searching = tab.search.is_some();
         element
             .when(directory, |row| self.drop_target(row, path.clone(), c, cx))
@@ -324,6 +325,9 @@ impl Browser {
                         if single { "Copy Path" } else { "Copy Paths" },
                         Box::new(CopyPath),
                     )
+                    .separator()
+                    .menu("Compress to ZIP", Box::new(CompressItems))
+                    .when(archive, |m| m.menu("Extract Here", Box::new(ExtractItem)))
                     .separator()
                     .when(single, |m| m.menu("Rename…", Box::new(RenameItem)))
                     .menu(
@@ -919,6 +923,8 @@ impl Render for Browser {
             .when(self.info.is_none() && self.preview.is_none(), |s| {
                 s.key_context("FileList")
             })
+            .on_action(cx.listener(|this, _: &CompressItems, _, cx| this.compress(cx)))
+            .on_action(cx.listener(|this, _: &ExtractItem, _, cx| this.extract(cx)))
             .on_action(cx.listener(|this, _: &PreviewItem, w, cx| this.press_space(w, cx)))
             .on_action(cx.listener(|this, _: &OpenWith, _, cx| this.launch(system::open_with, cx)))
             .on_action(cx.listener(|this, _: &OpenTerminal, _, cx| {

@@ -159,10 +159,9 @@ On PRs run formatting, compilation, linting and a small set of behavior tests. A
 
 One commit per feature, in this order. None of them may slow down opening a folder.
 
-1. Compress to ZIP and extract
-2. Search in file contents
-3. Split view with two independent panes
-4. Polish interface, once the wording settles
+1. Search in file contents
+2. Split view with two independent panes
+3. Polish interface, once the wording settles
 
 Keep a single details view in v1. Keep density, default keyboard mappings and visibility of hidden items configurable so they do not block the first prototype.
 

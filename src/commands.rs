@@ -216,6 +216,48 @@ impl Browser {
         );
     }
 
+    pub(super) fn compress(&mut self, cx: &mut Context<Self>) {
+        let paths: Vec<_> = self.tab().selected.iter().cloned().collect();
+        if !paths.is_empty() {
+            self.run_archive("Compressing…", "Created", paths, archive::compress, cx);
+        }
+    }
+
+    pub(super) fn extract(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.tab().selected.first().cloned() else {
+            return;
+        };
+        let task =
+            |paths: &[PathBuf], control: &transfer::Control| archive::extract(&paths[0], control);
+        self.run_archive("Extracting…", "Extracted", vec![path], task, cx);
+    }
+
+    fn run_archive(
+        &mut self,
+        label: &'static str,
+        done: &str,
+        paths: Vec<PathBuf>,
+        task: fn(&[PathBuf], &transfer::Control) -> anyhow::Result<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let job = Job {
+            label,
+            done: Some(done.into()),
+            // Shows progress, and Undo sends the result to the Trash.
+            kind: Kind::Copy,
+            folders: jobs::parents(paths.iter().map(PathBuf::as_path)),
+            undoing: None,
+        };
+        let run = move |control: &transfer::Control| {
+            Report::collect(|done| {
+                let result = task(&paths, control)?;
+                done.push((paths[0].clone(), result));
+                Ok(())
+            })
+        };
+        self.run_job(job, Arc::default(), run, cx);
+    }
+
     pub(super) fn trash(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let selection = &self.tab().selected;
         if selection.is_empty() || self.busy || self.restarting {

@@ -16,6 +16,8 @@ actions!(
         OpenEditor,
         ShowProperties,
         PreviewItem,
+        CompressItems,
+        ExtractItem,
         PasteInto,
         TrashItems,
         CopyItems,
