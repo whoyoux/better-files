@@ -127,11 +127,8 @@ pub fn compress(paths: &[PathBuf], control: &Control) -> Result<PathBuf> {
         {
             options = options.last_modified_time(time);
         }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            options = options.unix_permissions(meta.permissions().mode() & 0o777);
-        }
+        use std::os::unix::fs::PermissionsExt;
+        options = options.unix_permissions(meta.permissions().mode() & 0o777);
         if meta.is_dir() {
             zip.add_directory(name, options)?;
         } else if meta.is_symlink() {
@@ -171,7 +168,7 @@ pub fn extract(path: &Path, control: &Control) -> Result<PathBuf> {
         // Never write outside the new folder.
         let name = file
             .enclosed_name()
-            .filter(|name| !name.as_os_str().is_empty() && valid(name))
+            .filter(|name| !name.as_os_str().is_empty())
             .with_context(|| tr!("Unsafe name in the archive: {}", file.name()))?;
         // Extra data macOS adds, useless as separate files.
         if name.starts_with("__MACOSX") {
@@ -241,16 +238,6 @@ pub fn extract(path: &Path, control: &Control) -> Result<PathBuf> {
     place(&only.path(), folder, &stem, extension)
 }
 
-/// Windows gives some characters a meaning, such as a colon for hidden streams.
-fn valid(name: &Path) -> bool {
-    !cfg!(windows)
-        || name.components().all(|part| {
-            let part = part.as_os_str().to_string_lossy();
-            !part.contains([':', '*', '?', '"', '<', '>', '|']) && !part.ends_with([' ', '.'])
-        })
-}
-
-#[cfg(unix)]
 fn permit(path: &Path, mode: Option<u32>, least: u32) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     if let Some(mode) = mode {
@@ -259,27 +246,14 @@ fn permit(path: &Path, mode: Option<u32>, least: u32) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(unix))]
-fn permit(_: &Path, _: Option<u32>, _: u32) -> Result<()> {
-    Ok(())
-}
-
-#[cfg(unix)]
 fn make_link(link: &str, target: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(link, target)
-}
-
-/// Links need special rights on Windows, so keep the text, as other tools do.
-#[cfg(not(unix))]
-fn make_link(link: &str, target: &Path) -> io::Result<()> {
-    File::create_new(target)?.write_all(link.as_bytes())
 }
 
 /// The system's note that a file was downloaded. Everything unpacked inherits it,
 /// so programs inside still get checked before their first start.
 struct Origin(Option<Vec<u8>>);
 
-#[cfg(target_os = "macos")]
 impl Origin {
     const NAME: &std::ffi::CStr = c"com.apple.quarantine";
 
@@ -330,34 +304,12 @@ impl Origin {
     }
 }
 
-#[cfg(windows)]
-impl Origin {
-    fn stream(path: &Path) -> PathBuf {
-        let mut name = path.as_os_str().to_owned();
-        name.push(":Zone.Identifier");
-        name.into()
-    }
-
-    fn of(path: &Path) -> Self {
-        Self(fs::read(Self::stream(path)).ok())
-    }
-
-    fn mark(&self, path: &Path) -> Result<()> {
-        match &self.0 {
-            Some(value) if path.is_file() => fs::write(Self::stream(path), value)
-                .context(tr!("Could not mark a downloaded file")),
-            _ => Ok(()),
-        }
-    }
-}
-
 #[test]
 fn an_archive_unpacks_to_the_same_tree_and_cannot_write_outside() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let project = dir.path().join("project");
     fs::create_dir_all(project.join("empty"))?;
     fs::write(project.join("Zażółć.txt"), "hello")?;
-    #[cfg(unix)]
     std::os::unix::fs::symlink("Zażółć.txt", project.join("link"))?;
     let control = Control::default();
     let archive = compress(std::slice::from_ref(&project), &control)?;
@@ -366,7 +318,6 @@ fn an_archive_unpacks_to_the_same_tree_and_cannot_write_outside() -> Result<()> 
     assert_eq!(copy, dir.path().join("project 2"));
     assert_eq!(fs::read_to_string(copy.join("Zażółć.txt"))?, "hello");
     assert!(copy.join("empty").is_dir());
-    #[cfg(unix)]
     assert!(copy.join("link").is_symlink());
 
     for bad in [&["../out.txt"][..], &["way", "way/out.txt"]] {

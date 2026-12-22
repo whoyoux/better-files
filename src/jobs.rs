@@ -220,11 +220,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         let job = Job {
-            label: if cfg!(windows) {
-                tr!("Moving to Recycle Bin…")
-            } else {
-                tr!("Moving to Trash…")
-            },
+            label: tr!("Moving to Trash…"),
             done,
             kind: Kind::Trash,
             folders: parents(paths.iter().map(PathBuf::as_path)),
@@ -261,11 +257,7 @@ impl Browser {
                 if paths.is_empty() {
                     self.message = Some(tr!("Those items are already gone").into());
                 } else {
-                    let bin = if cfg!(windows) {
-                        tr!("Undone, now in the Recycle Bin")
-                    } else {
-                        tr!("Undone, now in the Trash")
-                    };
+                    let bin = tr!("Undone, now in the Trash");
                     self.trash_paths(
                         paths.clone(),
                         Some(bin.into()),

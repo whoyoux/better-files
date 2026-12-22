@@ -57,7 +57,6 @@ impl Repo {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn program() -> Option<&'static str> {
     // Without developer tools /usr/bin/git only asks to install them.
     [
@@ -68,11 +67,6 @@ fn program() -> Option<&'static str> {
     ]
     .into_iter()
     .find(|path| Path::new(path).is_file())
-}
-
-#[cfg(windows)]
-fn program() -> Option<&'static str> {
-    Some("git.exe")
 }
 
 fn run(folder: &Path, args: &[String]) -> Option<Vec<u8>> {
@@ -86,11 +80,6 @@ fn run(folder: &Path, args: &[String]) -> Option<Vec<u8>> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        const NO_WINDOW: u32 = 0x0800_0000;
-        std::os::windows::process::CommandExt::creation_flags(&mut command, NO_WINDOW);
-    }
     let mut child = command.spawn().ok()?;
     let mut output = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
@@ -220,10 +209,7 @@ pub fn read(folder: &Path) -> Option<Repo> {
             (b'A', _) => Status::Added,
             _ => Status::Modified,
         };
-        #[cfg(unix)]
         let name: &std::ffi::OsStr = std::os::unix::ffi::OsStrExt::from_bytes(name);
-        #[cfg(windows)]
-        let name = String::from_utf8_lossy(name).into_owned();
         // Rebuilding drops the slash Git puts after a folder.
         let path: PathBuf = root.join(name).components().collect();
         if folder.starts_with(&path) {

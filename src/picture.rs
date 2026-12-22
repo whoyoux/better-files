@@ -16,16 +16,8 @@ pub fn is_local(path: &Path) -> bool {
     let Ok(meta) = path.symlink_metadata() else {
         return false;
     };
-    #[cfg(target_os = "macos")]
-    {
-        const DATALESS: u32 = 0x4000_0000;
-        std::os::macos::fs::MetadataExt::st_flags(&meta) & DATALESS == 0
-    }
-    #[cfg(windows)]
-    {
-        const OFFLINE_OR_RECALL: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
-        std::os::windows::fs::MetadataExt::file_attributes(&meta) & OFFLINE_OR_RECALL == 0
-    }
+    const DATALESS: u32 = 0x4000_0000;
+    std::os::macos::fs::MetadataExt::st_flags(&meta) & DATALESS == 0
 }
 
 /// One page and the number of pages. Pages start at 0.
@@ -71,22 +63,6 @@ fn fit(shape: (f64, f64), room: (u32, u32)) -> (u32, u32) {
     (side(shape.0, room.0), side(shape.1, room.1))
 }
 
-/// Applies the eight ways a camera can be held.
-#[cfg(windows)]
-fn upright(image: Bitmap, orientation: u32) -> Bitmap {
-    use image::imageops::*;
-    match orientation {
-        2 => flip_horizontal(&image),
-        3 => rotate180(&image),
-        4 => flip_vertical(&image),
-        5 => flip_horizontal(&rotate90(&image)),
-        6 => rotate90(&image),
-        7 => flip_horizontal(&rotate270(&image)),
-        8 => rotate270(&image),
-        _ => image,
-    }
-}
-
 fn straighten(pixels: &mut [u8]) {
     for pixel in pixels.as_chunks_mut::<4>().0 {
         let alpha = u32::from(pixel[3]);
@@ -98,7 +74,6 @@ fn straighten(pixels: &mut [u8]) {
     }
 }
 
-#[cfg(target_os = "macos")]
 mod native {
     use super::*;
     use anyhow::{Context, ensure};
@@ -272,233 +247,6 @@ mod native {
                 CGContext::concat_ctm(context, place);
                 CGContext::draw_pdf_page(context, Some(&page));
             })?;
-            Ok((image, count))
-        })
-    }
-}
-
-#[cfg(windows)]
-mod native {
-    use super::*;
-    use anyhow::{Context, ensure};
-    use windows::{
-        Data::Pdf::{PdfDocument, PdfPageRenderOptions},
-        Storage::{
-            StorageFile,
-            Streams::{DataReader, InMemoryRandomAccessStream},
-        },
-        Win32::{
-            Foundation::{GENERIC_READ, SIZE},
-            Graphics::Gdi::{
-                BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS,
-                DeleteDC, DeleteObject, GetDIBits, GetObjectW, HBITMAP,
-            },
-            Graphics::Imaging::*,
-            System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
-            System::Com::{COINIT, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED},
-            System::Com::{CoInitializeEx, CoUninitialize},
-            UI::Shell::{
-                IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_THUMBNAILONLY,
-            },
-        },
-        core::{HSTRING, Interface},
-    };
-
-    /// Shell handlers need a COM apartment, which GPUI's shared workers must not get.
-    fn with_com<T: Send>(
-        kind: COINIT,
-        task: impl FnOnce() -> anyhow::Result<T> + Send,
-    ) -> anyhow::Result<T> {
-        std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    // SAFETY: a fresh thread, balanced below after every COM object is gone.
-                    unsafe { CoInitializeEx(None, kind) }.ok()?;
-                    let result = task();
-                    unsafe { CoUninitialize() };
-                    result
-                })
-                .join()
-        })
-        .map_err(|_| anyhow::anyhow!(tr!("Preview failed")))?
-    }
-
-    pub fn thumbnail(path: &Path, size: u32) -> anyhow::Result<Bitmap> {
-        let name = HSTRING::from(path.as_os_str());
-        with_com(COINIT_APARTMENTTHREADED, || {
-            let side = size as i32;
-            // SAFETY: name is a valid string and the bitmap is freed exactly once.
-            unsafe {
-                let item: IShellItemImageFactory = SHCreateItemFromParsingName(&name, None)?;
-                let bitmap = item.GetImage(SIZE { cx: side, cy: side }, SIIGBF_THUMBNAILONLY)?;
-                let image = read(bitmap);
-                let _ = DeleteObject(bitmap.into());
-                image
-            }
-        })
-    }
-
-    unsafe fn read(bitmap: HBITMAP) -> anyhow::Result<Bitmap> {
-        unsafe {
-            let mut shape = BITMAP::default();
-            let length = size_of::<BITMAP>() as i32;
-            ensure!(
-                GetObjectW(bitmap.into(), length, Some((&raw mut shape).cast())) != 0
-                    && shape.bmWidth > 0
-                    && shape.bmHeight > 0,
-                tr!("Could not read the picture")
-            );
-            let (width, height) = (shape.bmWidth, shape.bmHeight);
-            let mut info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: width,
-                    // Negative means rows from the top.
-                    biHeight: -height,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut pixels = vec![0u8; width as usize * height as usize * 4];
-            let screen = CreateCompatibleDC(None);
-            let rows = GetDIBits(
-                screen,
-                bitmap,
-                0,
-                height as u32,
-                Some(pixels.as_mut_ptr().cast()),
-                &mut info,
-                DIB_RGB_COLORS,
-            );
-            let _ = DeleteDC(screen);
-            ensure!(rows == height, tr!("Could not read the picture"));
-            // Opaque pictures often come with an unused, zeroed alpha channel.
-            if pixels.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0) {
-                for pixel in pixels.as_chunks_mut::<4>().0 {
-                    pixel[3] = 255;
-                }
-            }
-            straighten(&mut pixels);
-            Bitmap::from_raw(width as u32, height as u32, pixels)
-                .context(tr!("Could not read the picture"))
-        }
-    }
-
-    pub fn decode(path: &Path, limit: Option<u32>) -> anyhow::Result<Bitmap> {
-        let name = HSTRING::from(path.as_os_str());
-        let orientation = orientation(path);
-        with_com(COINIT_MULTITHREADED, || {
-            // SAFETY: plain COM calls with valid arguments; the buffer has room for every row.
-            unsafe {
-                let factory: IWICImagingFactory =
-                    CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-                let frame = factory
-                    .CreateDecoderFromFilename(
-                        &name,
-                        None,
-                        GENERIC_READ,
-                        WICDecodeMetadataCacheOnDemand,
-                    )
-                    .and_then(|decoder| decoder.GetFrame(0))
-                    .context(tr!("Windows cannot read this kind of picture"))?;
-                let format = |source: &IWICBitmapSource| -> windows::core::Result<_> {
-                    let converter = factory.CreateFormatConverter()?;
-                    converter.Initialize(
-                        source,
-                        &GUID_WICPixelFormat32bppBGRA,
-                        WICBitmapDitherTypeNone,
-                        None,
-                        0.,
-                        WICBitmapPaletteTypeCustom,
-                    )?;
-                    converter.cast::<IWICBitmapSource>()
-                };
-                let source = match to_srgb(&factory, &frame) {
-                    Some(source) => source,
-                    None => format(&frame.cast()?)?,
-                };
-                let (mut width, mut height) = (0, 0);
-                source.GetSize(&mut width, &mut height)?;
-                ensure!(width > 0 && height > 0, tr!("Could not read the picture"));
-                let shape = match limit {
-                    Some(limit) if width.max(height) > limit => {
-                        fit((width.into(), height.into()), (limit, limit))
-                    }
-                    _ => (width, height),
-                };
-                let scaler = factory.CreateBitmapScaler()?;
-                scaler.Initialize(
-                    &source,
-                    shape.0,
-                    shape.1,
-                    WICBitmapInterpolationModeHighQualityCubic,
-                )?;
-                let mut pixels = vec![0u8; shape.0 as usize * shape.1 as usize * 4];
-                format(&scaler.cast()?)?.CopyPixels(std::ptr::null(), shape.0 * 4, &mut pixels)?;
-                let image = Bitmap::from_raw(shape.0, shape.1, pixels)
-                    .context(tr!("Could not read the picture"))?;
-                Ok(upright(image, orientation))
-            }
-        })
-    }
-
-    /// Pictures with their own color profile. None when there is nothing to change.
-    unsafe fn to_srgb(
-        factory: &IWICImagingFactory,
-        frame: &IWICBitmapFrameDecode,
-    ) -> Option<IWICBitmapSource> {
-        unsafe {
-            let own = factory.CreateColorContext().ok()?;
-            let mut count = 0;
-            frame
-                .GetColorContexts(&mut [Some(own.clone())], &mut count)
-                .ok()?;
-            if count == 0 {
-                return None;
-            }
-            let srgb = factory.CreateColorContext().ok()?;
-            srgb.InitializeFromExifColorSpace(1).ok()?;
-            let transform = factory.CreateColorTransformer().ok()?;
-            transform
-                .Initialize(frame, &own, &srgb, &GUID_WICPixelFormat32bppBGRA)
-                .ok()?;
-            transform.cast().ok()
-        }
-    }
-
-    pub fn pdf_page(path: &Path, page: usize, size: (u32, u32)) -> anyhow::Result<(Bitmap, usize)> {
-        let name = HSTRING::from(path.as_os_str());
-        with_com(COINIT_MULTITHREADED, || {
-            let file = StorageFile::GetFileFromPathAsync(&name)?.join()?;
-            let document = PdfDocument::LoadFromFileAsync(&file)?
-                .join()
-                .context(tr!("Could not read this PDF"))?;
-            let count = document.PageCount()? as usize;
-            ensure!(page < count, "No such page");
-            let page = document.GetPage(page as u32)?;
-            let shape = page.Size()?;
-            ensure!(
-                shape.Width > 0. && shape.Height > 0.,
-                tr!("This page is empty")
-            );
-            let (width, height) = fit((shape.Width.into(), shape.Height.into()), size);
-            let options = PdfPageRenderOptions::new()?;
-            options.SetDestinationWidth(width)?;
-            options.SetDestinationHeight(height)?;
-            let stream = InMemoryRandomAccessStream::new()?;
-            page.RenderWithOptionsToStreamAsync(&stream, &options)?
-                .join()?;
-            let length = stream.Size()? as u32;
-            let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
-            reader.LoadAsync(length)?.join()?;
-            let mut bytes = vec![0; length as usize];
-            reader.ReadBytes(&mut bytes)?;
-            // The default output is PNG.
-            let mut image = image::load_from_memory(&bytes)?.into_rgba8();
-            image.pixels_mut().for_each(|pixel| pixel.0.swap(0, 2));
             Ok((image, count))
         })
     }

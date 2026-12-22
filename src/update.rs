@@ -18,11 +18,7 @@ use velopack::{
 const PUBLIC_KEY: &[u8; 32] = include_bytes!("../assets/update.pub");
 const PRODUCT: &str = "dev.whxx.betterfiles";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const CHANNEL: &str = if cfg!(windows) {
-    "win-x64"
-} else {
-    "osx-arm64"
-};
+const CHANNEL: &str = "osx-arm64";
 const RELEASES: &str = "https://github.com/whoyoux/better-files/releases";
 
 pub struct Ready {

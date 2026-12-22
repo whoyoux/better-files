@@ -43,9 +43,6 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Folders a search from above does not enter. Reading them makes macOS ask for
 /// access to photos and other apps' data, or lists the same disk twice.
 fn left_out(path: &Path, home: Option<&Path>) -> bool {
-    if !cfg!(target_os = "macos") {
-        return false;
-    }
     let package = path.extension().is_some_and(|ext| {
         ["app", "photoslibrary", "musiclibrary", "tvlibrary"]
             .iter()
@@ -467,7 +464,6 @@ fn search_finds_nested_names_without_following_links() -> std::io::Result<()> {
     fs::write(dir.path().join("Main.rs"), "")?;
     fs::write(dir.path().join("a/b/main.rs"), "")?;
     fs::write(deep.join("main"), "")?;
-    #[cfg(unix)]
     std::os::unix::fs::symlink("..", dir.path().join("a/loop"))?;
     for (hidden, expected) in [(true, 3), (false, 2)] {
         let progress = Progress::default();

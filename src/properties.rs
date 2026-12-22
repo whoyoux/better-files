@@ -88,7 +88,6 @@ pub fn read(paths: &[PathBuf]) -> anyhow::Result<Properties> {
     Ok(Properties { rows })
 }
 
-#[cfg(target_os = "macos")]
 fn platform(meta: &Metadata, rows: &mut Vec<(&'static str, String)>) {
     use std::os::unix::fs::MetadataExt;
     let mode = meta.mode() & 0o777;
@@ -105,7 +104,6 @@ fn platform(meta: &Metadata, rows: &mut Vec<(&'static str, String)>) {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn owner(uid: u32) -> Option<String> {
     // SAFETY: passwd is plain data, buf outlives the call and pw_name points into it.
     unsafe {
@@ -124,51 +122,11 @@ fn owner(uid: u32) -> Option<String> {
     }
 }
 
-#[cfg(windows)]
-fn platform(meta: &Metadata, rows: &mut Vec<(&'static str, String)>) {
-    use std::os::windows::fs::MetadataExt;
-    let attrs = meta.file_attributes();
-    let names: Vec<_> = [
-        (0x1, tr!("Read-only")),
-        (0x2, tr!("Hidden")),
-        (0x4, tr!("System")),
-        (0x20, tr!("Archived")),
-    ]
-    .iter()
-    .filter(|(bit, _)| attrs & bit != 0)
-    .map(|(_, name)| *name)
-    .collect();
-    let value = if names.is_empty() {
-        tr!("None").to_owned()
-    } else {
-        names.join(", ")
-    };
-    rows.push(("Attributes", value));
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn platform(_: &Metadata, _: &mut Vec<(&'static str, String)>) {}
-
-fn is_reparse(meta: &Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        meta.file_attributes() & 0x400 != 0
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = meta;
-        false
-    }
-}
-
 pub fn measure(paths: &[PathBuf], totals: &Totals) {
     let mut stack: Vec<PathBuf> = Vec::new();
     for root in paths {
         match std::fs::symlink_metadata(root) {
-            Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() && !is_reparse(&meta) => {
-                stack.push(root.clone())
-            }
+            Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => stack.push(root.clone()),
             Ok(meta) => count_file(&meta, totals),
             Err(_) => {
                 totals.unreadable.fetch_add(1, Relaxed);
@@ -193,7 +151,7 @@ pub fn measure(paths: &[PathBuf], totals: &Totals) {
                 totals.unreadable.fetch_add(1, Relaxed);
                 continue;
             };
-            if meta.is_dir() && !meta.file_type().is_symlink() && !is_reparse(&meta) {
+            if meta.is_dir() && !meta.file_type().is_symlink() {
                 totals.folders.fetch_add(1, Relaxed);
                 stack.push(entry.path());
             } else {

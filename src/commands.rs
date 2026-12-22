@@ -56,19 +56,13 @@ fn ask_about_conflicts(
             folder
         ),
     };
-    let bin = if cfg!(windows) {
-        "Recycle Bin"
-    } else {
-        "Trash"
-    };
     let detail = tr!(
-        "Keep Both adds a number to the new name. Replace moves the existing item to the {}. Folders are replaced whole, not merged.",
-        bin
+        "Keep Both adds a number to the new name. Replace moves the existing item to the Trash. Folders are replaced whole, not merged."
     );
     let answer = w.prompt(
         PromptLevel::Warning,
         &title,
-        Some(&detail),
+        Some(detail),
         &[
             PromptButton::new(tr!("Keep Both")),
             PromptButton::new(tr!("Replace")),
@@ -298,13 +292,8 @@ impl Browser {
         } else {
             lang::count(selection.len() as u64, lang::Noun::Item)
         };
-        let (question, done) = if cfg!(windows) {
-            let question = tr!("Move {} to the Recycle Bin?", items);
-            (question, tr!("Moved to the Recycle Bin"))
-        } else {
-            let question = tr!("Move {} to the Trash?", items);
-            (question, tr!("Moved to the Trash"))
-        };
+        let question = tr!("Move {} to the Trash?", items);
+        let done = tr!("Moved to the Trash");
         let paths = selection.clone();
         let answer = w.prompt(
             PromptLevel::Warning,
@@ -366,12 +355,7 @@ impl Browser {
             return;
         }
         let name = self.name.read(cx).value().to_string();
-        if Path::new(&name).file_name() != Some(name.as_ref())
-            || name.contains('\0')
-            || cfg!(windows)
-                && (name.contains([':', '*', '?', '"', '<', '>', '|'])
-                    || name.ends_with([' ', '.']))
-        {
+        if Path::new(&name).file_name() != Some(name.as_ref()) || name.contains('\0') {
             self.message = Some(tr!("Enter a single valid name").into());
             cx.notify();
             return;

@@ -33,8 +33,6 @@ pub(super) struct Setup {
     sliders: [Entity<SliderState>; 2],
     /// None saves each result beside its source.
     folder: Option<PathBuf>,
-    /// Not every Windows computer can make H.265.
-    hevc: bool,
 }
 
 impl Setup {
@@ -421,7 +419,6 @@ impl Browser {
             photo,
             sliders,
             folder: None,
-            hevc: cfg!(target_os = "macos"),
         });
         cx.notify();
 
@@ -452,21 +449,6 @@ impl Browser {
             }
         })
         .detach();
-        if cfg!(windows) {
-            let works = cx
-                .background_executor()
-                .spawn(async { convert::can_encode(VideoFormat::Hevc) });
-            cx.spawn(async move |weak, cx| {
-                let works = works.await;
-                let _ = weak.update(cx, |this, cx| {
-                    if let Some(setup) = &mut this.converter.setup {
-                        setup.hevc = works;
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        }
     }
 
     pub(super) fn converter_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
@@ -846,13 +828,13 @@ impl Browser {
 
         let video = setup.video;
         let picture = video.format != VideoFormat::Audio;
-        let mut formats = vec![(VideoFormat::H264, "MP4 · H.264".to_owned())];
-        if setup.hevc {
-            formats.push((VideoFormat::Hevc, "MP4 · H.265".into()));
-        }
-        formats.push((VideoFormat::Vp9, "WebM · VP9".into()));
-        formats.push((VideoFormat::Gif, "GIF".into()));
-        formats.push((VideoFormat::Audio, tr!("Sound only · M4A").into()));
+        let formats = vec![
+            (VideoFormat::H264, "MP4 · H.264".to_owned()),
+            (VideoFormat::Hevc, "MP4 · H.265".into()),
+            (VideoFormat::Vp9, "WebM · VP9".into()),
+            (VideoFormat::Gif, "GIF".into()),
+            (VideoFormat::Audio, tr!("Sound only · M4A").into()),
+        ];
         let videos_column = column(tr!("Videos"), videos)
             .child(setting(
                 tr!("Format"),

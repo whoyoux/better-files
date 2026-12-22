@@ -99,7 +99,7 @@ impl Browser {
             down: e.position,
             start: e.position - scroll.bounds().origin - point(px(0.), scroll.offset().y),
             pointer: e.position,
-            extend: m.shift || if cfg!(windows) { m.control } else { m.platform },
+            extend: m.shift || m.platform,
             active: false,
             cancelled: false,
             rows: 0..0,

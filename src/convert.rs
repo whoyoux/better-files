@@ -304,11 +304,7 @@ impl Progress {
 /// The copy beside the application. Development builds also look elsewhere.
 fn ffmpeg() -> Result<Command> {
     static PATH: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
-        let name = if cfg!(windows) {
-            "ffmpeg.exe"
-        } else {
-            "ffmpeg"
-        };
+        let name = "ffmpeg";
         let mut places = vec![std::env::current_exe().ok()?.with_file_name(name)];
         if cfg!(debug_assertions) {
             places.push(
@@ -325,14 +321,6 @@ fn ffmpeg() -> Result<Command> {
         .context(tr!("ffmpeg is missing. Install Better Files again."))?;
     let mut command = Command::new(path);
     command.args(["-hide_banner", "-nostdin"]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        use windows_sys::Win32::System::Threading::{
-            BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW,
-        };
-        command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
-    }
     Ok(command)
 }
 
@@ -345,60 +333,12 @@ fn input(command: &mut Command, path: &Path) {
         .arg(name);
 }
 
-/// H.264 and H.265 encoders of this computer, best first. Windows has them in
-/// graphics drivers, so only trying tells which ones work.
-fn encoder(format: VideoFormat) -> Option<&'static [&'static str]> {
-    static FOUND: [LazyLock<Option<&'static [&'static str]>>; 2] = [
-        LazyLock::new(|| {
-            first_working(&[
-                &["h264_nvenc"],
-                &["h264_amf"],
-                &["h264_mf", "-hw_encoding", "1"],
-                &["h264_mf"],
-            ])
-        }),
-        LazyLock::new(|| {
-            first_working(&[
-                &["hevc_nvenc"],
-                &["hevc_amf"],
-                &["hevc_mf", "-hw_encoding", "1"],
-                &["hevc_mf"],
-            ])
-        }),
-    ];
-    let hevc = format == VideoFormat::Hevc;
-    if cfg!(target_os = "macos") {
-        return Some(if hevc {
-            &["hevc_videotoolbox", "-allow_sw", "1", "-tag:v", "hvc1"]
-        } else {
-            &["h264_videotoolbox", "-allow_sw", "1"]
-        });
-    }
-    *FOUND[usize::from(hevc)]
-}
-
-fn first_working(choices: &[&'static [&'static str]]) -> Option<&'static [&'static str]> {
-    choices.iter().copied().find(|choice| {
-        ffmpeg().is_ok_and(|mut command| {
-            command
-                .args(["-loglevel", "quiet", "-f", "lavfi", "-i"])
-                .arg("color=size=640x360:rate=30:duration=0.2")
-                .args(["-pix_fmt", "nv12", "-c:v"])
-                .args(*choice)
-                .args(["-b:v", "1M", "-f", "null", "-"])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success())
-        })
-    })
-}
-
-/// Whether this computer can make videos in the format. Slow the first time.
-pub fn can_encode(format: VideoFormat) -> bool {
-    match format {
-        VideoFormat::H264 | VideoFormat::Hevc => encoder(format).is_some(),
-        _ => true,
+/// The encoder in the system's media engine.
+fn encoder(format: VideoFormat) -> &'static [&'static str] {
+    if format == VideoFormat::Hevc {
+        &["hevc_videotoolbox", "-allow_sw", "1", "-tag:v", "hvc1"]
+    } else {
+        &["h264_videotoolbox", "-allow_sw", "1"]
     }
 }
 
@@ -635,39 +575,24 @@ fn metadata(source: &Path) -> Option<Vec<u8>> {
 }
 
 /// Keeps the computer from falling asleep during a long conversion.
-struct Awake(#[cfg(target_os = "macos")] Option<Child>);
+struct Awake(Option<Child>);
 
 impl Awake {
     fn new() -> Self {
-        #[cfg(target_os = "macos")]
-        return Self(
+        Self(
             Command::new("/usr/bin/caffeinate")
                 .args(["-i", "-w", &std::process::id().to_string()])
                 .spawn()
                 .ok(),
-        );
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::System::Power::*;
-            // SAFETY: only changes a flag of this thread.
-            unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
-            Self()
-        }
+        )
     }
 }
 
 impl Drop for Awake {
     fn drop(&mut self) {
-        #[cfg(target_os = "macos")]
         if let Some(child) = &mut self.0 {
             let _ = child.kill();
             let _ = child.wait();
-        }
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::System::Power::*;
-            // SAFETY: only changes a flag of this thread.
-            unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
         }
     }
 }
@@ -681,8 +606,7 @@ fn arguments(command: &mut Command, video: &Video, options: &VideoOptions) -> Re
         return Ok(());
     }
     // VideoToolbox can keep HDR. Elsewhere it would look washed out.
-    let keep_hdr =
-        video.hdr.is_some() && options.format == VideoFormat::Hevc && cfg!(target_os = "macos");
+    let keep_hdr = video.hdr.is_some() && options.format == VideoFormat::Hevc;
     let mut filters = Vec::new();
     if let Some(rate) = options
         .rate
@@ -725,9 +649,7 @@ fn arguments(command: &mut Command, video: &Video, options: &VideoOptions) -> Re
         ]);
         command.args(["-row-mt", "1", "-tile-columns", "2", "-threads", "16"]);
     } else {
-        let encoder = encoder(options.format)
-            .with_context(|| tr!("This computer cannot make {} videos", options.format.name()))?;
-        command.arg("-c:v").args(encoder);
+        command.arg("-c:v").args(encoder(options.format));
         command.args(["-movflags", "+faststart"]);
     }
     command.arg("-b:v").arg(format!("{bitrate:.0}k"));
@@ -916,10 +838,6 @@ mod tests {
             VideoFormat::Gif,
             VideoFormat::Audio,
         ] {
-            if !can_encode(format) {
-                eprintln!("no encoder for {}", format.name());
-                continue;
-            }
             options.format = format;
             let progress = Progress::default();
             let output = run(&source, &media, &Options::Video(options), None, &progress)

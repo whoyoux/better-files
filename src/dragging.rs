@@ -17,7 +17,7 @@ pub(super) struct Drag {
 
 fn copying(w: &Window) -> bool {
     let m = w.modifiers();
-    if cfg!(windows) { m.control } else { m.alt }
+    m.alt
 }
 
 /// Dropping a folder into itself, or moving items to where they already are, does nothing.

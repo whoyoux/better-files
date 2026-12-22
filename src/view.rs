@@ -290,12 +290,7 @@ impl Browser {
                 this.focus.focus(w, cx);
                 cx.stop_propagation();
                 let m = event.modifiers();
-                let toggle = if cfg!(target_os = "macos") {
-                    m.platform
-                } else {
-                    m.control
-                };
-                this.current().pick(i, toggle, m.shift);
+                this.current().pick(i, m.platform, m.shift);
                 if event.click_count() == 2 {
                     this.open(w, cx);
                 }
@@ -345,11 +340,7 @@ impl Browser {
                             Box::new(OpenTerminal),
                         )
                         .menu_with_icon(
-                            if cfg!(windows) {
-                                tr!("Show in Explorer")
-                            } else {
-                                tr!("Reveal in Finder")
-                            },
+                            tr!("Reveal in Finder"),
                             glyph(L::ExternalLink, c),
                             Box::new(Reveal),
                         )
@@ -403,11 +394,7 @@ impl Browser {
                 })
                 .separator()
                 .menu_with_icon(
-                    if cfg!(windows) {
-                        tr!("Move to Recycle Bin…")
-                    } else {
-                        tr!("Move to Trash…")
-                    },
+                    tr!("Move to Trash…"),
                     glyph(L::Trash, c).text_color(rgb(0xd9534f)),
                     Box::new(TrashItems),
                 )
@@ -582,11 +569,7 @@ impl Browser {
             if i == self.favorites.len() {
                 rail = rail
                     .child(div().mt_4().border_t_1().border_color(c.line))
-                    .child(title(if cfg!(windows) {
-                        tr!("DRIVES")
-                    } else {
-                        tr!("LOCATIONS")
-                    }));
+                    .child(title(tr!("LOCATIONS")));
             }
             let icon = match label.as_str() {
                 "Home" => I::User,
@@ -595,7 +578,6 @@ impl Browser {
                 "Documents" => I::FileText,
                 "Applications" => I::Frame,
                 "Macintosh HD" => I::HardDrive,
-                _ if cfg!(windows) && i >= self.favorites.len() => I::HardDrive,
                 "Volumes" => I::Network,
                 _ => I::Folder,
             };
@@ -1075,9 +1057,6 @@ impl Browser {
                 .px(px(10.))
                 .gap_1()
                 .bg(c.chrome)
-                .when(!cfg!(target_os = "macos"), |s| {
-                    s.border_b_1().border_color(c.line)
-                })
                 .child(tabs)
                 .child(
                     tool(tr!("New tab"), I::Plus, c)
@@ -1121,19 +1100,12 @@ impl Browser {
                     tool(tr!("Change theme"), if dark { I::Sun } else { I::Moon }, c)
                         .on_click(cx.listener(|this, _, w, cx| this.theme(w, cx))),
                 );
-        #[cfg(target_os = "macos")]
-        {
-            gpui_kit::component::TitleBar::new()
-                .h(px(46.))
-                .pl(px(80.))
-                .bg(c.chrome)
-                .border_color(c.line)
-                .child(bar)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            bar
-        }
+        gpui_kit::component::TitleBar::new()
+            .h(px(46.))
+            .pl(px(80.))
+            .bg(c.chrome)
+            .border_color(c.line)
+            .child(bar)
     }
 }
 impl Render for Browser {

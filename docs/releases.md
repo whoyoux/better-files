@@ -43,11 +43,9 @@ python3 scripts/release.py
 
 The default build creates a Developer ID signed local preview with Hardened Runtime and no additional entitlements. It checks the bundle ID, version, signature and updater after extracting the ZIP. Set `SIGN_IDENTITY` to an exact Developer ID Application identity if multiple certificates are present. Only the release mode requires notarization. Never distribute a preview as a notarized build.
 
-Windows is no longer built or released by CI. `scripts/windows.ps1` and the Windows part of `scripts/ffmpeg.sh` stay for anyone who wants to build it. To check a downloaded Windows artifact together with the local Mac build, run `python3 scripts/release.py --windows path/to/windows-x64`.
-
 ## The included ffmpeg
 
-`scripts/ffmpeg.sh` builds ffmpeg and its libraries from pinned sources, without GPL parts. CI keeps the result in its cache until the script changes, so only the first run after a change takes longer. A local package needs `target/ffmpeg/ffmpeg` from that script. The macOS package must hold no loose text files beside the programs: their signatures live in extended attributes, which an update would lose.
+`scripts/ffmpeg.sh` builds ffmpeg and its libraries from pinned sources, without GPL parts. CI keeps the result in its cache until the script changes, so only the first run after a change takes longer. A local package needs `target/ffmpeg/ffmpeg` from that script. The package must hold no loose text files beside the programs: their signatures live in extended attributes, which an update would lose.
 
 ## Client behavior
 
@@ -58,5 +56,3 @@ The **Restart and Update** control waits for directory scans, file operations an
 ## Verification for 0.2.0
 
 A disposable macOS 0.1.0 installation downloaded the signed update from the public GitHub feed. **Restart and Update** installed 0.2.0 and reopened both tabs. The executable matched the published ZIP and Gatekeeper accepted the notarized app.
-
-The Windows installer contained the exact package referenced by the signed update index. Installing and upgrading on a Windows desktop remain unverified.

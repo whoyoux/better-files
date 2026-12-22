@@ -1,7 +1,7 @@
 //! Folders expanded in the sidebar.
 use super::*;
 use gpui_kit::{
-    component::{Icon, IconName as I, tooltip::Tooltip},
+    component::{Icon, IconName as I},
     prelude::FluentBuilder,
 };
 use std::{
@@ -39,7 +39,7 @@ impl Tree {
         let branches = entries
             .iter()
             // Mac apps are folders that open as files.
-            .filter(|e| e.directory && !(cfg!(target_os = "macos") && e.name.ends_with(".app")))
+            .filter(|e| e.directory && !e.name.ends_with(".app"))
             .map(|e| Branch {
                 name: e.name.clone(),
                 path: e.path.clone(),
@@ -102,7 +102,6 @@ impl Browser {
         let empty = children.is_some_and(|list| !list.iter().any(|b| shown(&b)));
         let path = path.to_owned();
         let (toggle, target) = (path.clone(), path.clone());
-        let hint = path.display().to_string();
         let row = line()
             .id(("location", *serial))
             .map(|s| self.drop_target(s, path.clone(), c, cx))
@@ -145,9 +144,6 @@ impl Browser {
                     .text_color(c.ink),
             )
             .child(div().min_w_0().truncate().child(lang::t(label).to_owned()))
-            .when(cfg!(windows) && depth == 0, |s| {
-                s.tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
-            })
             .on_click(cx.listener(move |this, _, w, cx| this.navigate(target.clone(), w, cx)));
         let mut rail = rail.child(row);
         let Some(children) = children else {

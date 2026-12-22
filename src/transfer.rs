@@ -8,14 +8,6 @@ use std::{
     time::SystemTime,
 };
 
-fn bin() -> &'static str {
-    if cfg!(windows) {
-        tr!("Recycle Bin")
-    } else {
-        tr!("Trash")
-    }
-}
-
 /// Shared between the worker and the status bar.
 #[derive(Default)]
 pub struct Control {
@@ -242,33 +234,10 @@ fn refuse(target: &Path, conflict: Conflict, protected: &HashSet<Identity>) -> R
     Ok(())
 }
 
-#[cfg(unix)]
 fn identity(path: &Path) -> io::Result<Identity> {
     use std::os::unix::fs::MetadataExt;
     let meta = path.symlink_metadata()?;
     Ok((meta.dev(), meta.ino()))
-}
-
-#[cfg(windows)]
-fn identity(path: &Path) -> io::Result<Identity> {
-    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
-    use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        GetFileInformationByHandle,
-    };
-    let file = fs::File::options()
-        .access_mode(0)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)?;
-    let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    // SAFETY: The handle is open and the structure is writable during the call.
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok((
-        info.dwVolumeSerialNumber.into(),
-        u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow),
-    ))
 }
 
 fn run(
@@ -379,7 +348,6 @@ struct Stage(tempfile::TempDir);
 impl Stage {
     fn new(folder: &Path) -> Result<Self> {
         let mut builder = tempfile::Builder::new();
-        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             builder.permissions(fs::Permissions::from_mode(0o700));
@@ -388,7 +356,6 @@ impl Stage {
     }
 }
 
-#[cfg(target_os = "macos")]
 impl Drop for Stage {
     fn drop(&mut self) {
         use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
@@ -463,7 +430,7 @@ fn publish(
             crate::bin::send(std::slice::from_ref(&target))
                 .error
                 .map_or(Ok(()), Err)
-                .with_context(|| tr!("Could not move {} to the {}", target.display(), bin()))?;
+                .with_context(|| tr!("Could not move {} to the Trash", target.display()))?;
         }
         let Err(error) = try_rename(item, &target) else {
             return Ok(Some(target));
@@ -483,9 +450,8 @@ fn publish(
         };
         return Err(if replacing {
             error.context(tr!(
-                "The old {} is in the {}, but the new one could not take its place",
-                target.display(),
-                bin()
+                "The old {} is in the Trash, but the new one could not take its place",
+                target.display()
             ))
         } else {
             error
@@ -610,10 +576,8 @@ fn verify(expected: &Tree, copy: &Path, cancel: &AtomicBool) -> Result<()> {
 
 /// macOS stores extended attributes in "._name" files on volumes without them.
 fn is_sidecar(path: &Path) -> bool {
-    cfg!(target_os = "macos")
-        && path
-            .file_name()
-            .is_some_and(|name| name.as_encoded_bytes().starts_with(b"._"))
+    path.file_name()
+        .is_some_and(|name| name.as_encoded_bytes().starts_with(b"._"))
 }
 
 /// Remove exactly what was copied. Anything new or changed stays, and so do the
@@ -633,31 +597,15 @@ fn remove(source: &Path, copied: &Tree) -> Result<()> {
                 (Kind::read(&path, &meta)?, meta.modified()?) == *expected,
                 tr!("{} changed after it was copied", path.display())
             );
-            unlink(&path, &meta)
+            fs::remove_file(&path)
         };
         removed.with_context(|| path.display().to_string())?;
     }
     Ok(())
 }
 
-#[cfg(windows)]
-fn unlink(path: &Path, meta: &fs::Metadata) -> io::Result<()> {
-    use std::os::windows::fs::FileTypeExt;
-    if meta.file_type().is_symlink_dir() {
-        fs::remove_dir(path)
-    } else {
-        fs::remove_file(path)
-    }
-}
-
-#[cfg(not(windows))]
-fn unlink(path: &Path, _: &fs::Metadata) -> io::Result<()> {
-    fs::remove_file(path)
-}
-
 /// Get the copy onto the disk before its original goes away, in case the drive
 /// is unplugged.
-#[cfg(target_os = "macos")]
 fn flush(path: &Path) -> io::Result<()> {
     use std::{
         ffi::{CString, c_char, c_int},
@@ -680,13 +628,6 @@ fn flush(path: &Path) -> io::Result<()> {
         Some(libc::ENOTSUP | libc::EINVAL | libc::ENOTTY) => Ok(()),
         _ => Err(error),
     }
-}
-
-/// Windows needs administrator rights to flush a volume. Removable drives are
-/// written through by default.
-#[cfg(windows)]
-fn flush(_: &Path) -> io::Result<()> {
-    Ok(())
 }
 
 fn check(cancel: &AtomicBool) -> Result<()> {
@@ -737,25 +678,6 @@ fn free_name(job: &Job, cancel: &AtomicBool) -> Result<PathBuf> {
 fn copy_tree(source: &Path, target: &Path, control: &Control) -> Result<()> {
     check(&control.cancel)?;
     let meta = source.symlink_metadata()?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::{FileTypeExt, MetadataExt, symlink_dir, symlink_file};
-        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-        if meta.is_symlink() {
-            let link = if meta.file_type().is_symlink_dir() {
-                symlink_dir
-            } else {
-                symlink_file
-            };
-            link(fs::read_link(source)?, target)?;
-            control.items_done.fetch_add(1, Relaxed);
-            return Ok(());
-        }
-        ensure!(
-            meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
-            tr!("Unsupported reparse point at {}", source.display())
-        );
-    }
     if meta.is_dir() {
         fs::create_dir(target)?;
         for entry in fs::read_dir(source)? {
@@ -802,7 +724,6 @@ impl Progress<'_> {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn copy_native(
     source: &Path,
     target: &Path,
@@ -868,74 +789,6 @@ fn copy_native(
     error.map_or(Ok(()), |error| Err(error.into()))
 }
 
-#[cfg(windows)]
-fn copy_native(
-    source: &Path,
-    target: &Path,
-    meta: &fs::Metadata,
-    progress: &Progress,
-) -> Result<()> {
-    use crate::rename::wide;
-    use std::{ffi::c_void, os::windows::fs::OpenOptionsExt};
-    use windows_sys::Win32::{
-        Foundation::HANDLE,
-        Storage::FileSystem::{
-            COPY_FILE_FAIL_IF_EXISTS, CopyFileExW, FILE_FLAG_BACKUP_SEMANTICS,
-            FILE_WRITE_ATTRIBUTES, PROGRESS_CANCEL, PROGRESS_CONTINUE,
-        },
-    };
-    unsafe extern "system" fn report(
-        _: i64,
-        copied: i64,
-        _: i64,
-        _: i64,
-        _: u32,
-        _: u32,
-        _: HANDLE,
-        _: HANDLE,
-        context: *const c_void,
-    ) -> u32 {
-        // SAFETY: The context is the Progress borrowed for the whole copy.
-        let progress = unsafe { &*context.cast::<Progress>() };
-        if progress.control.cancel.load(Relaxed) {
-            return PROGRESS_CANCEL;
-        }
-        progress.set(copied.max(0) as u64);
-        PROGRESS_CONTINUE
-    }
-    if meta.is_dir() {
-        let dir = fs::File::options()
-            .access_mode(FILE_WRITE_ATTRIBUTES)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
-            .open(target)?;
-        dir.set_times(
-            fs::FileTimes::new()
-                .set_modified(meta.modified()?)
-                .set_accessed(meta.accessed()?),
-        )?;
-        fs::set_permissions(target, meta.permissions())?;
-    } else {
-        let from = wide(source)?;
-        let to = wide(target)?;
-        // SAFETY: Both paths and the progress live through the call, and the
-        // callback has the signature it expects.
-        let copied = unsafe {
-            CopyFileExW(
-                from.as_ptr(),
-                to.as_ptr(),
-                Some(report),
-                std::ptr::from_ref(progress).cast(),
-                std::ptr::null_mut(),
-                COPY_FILE_FAIL_IF_EXISTS,
-            )
-        };
-        if copied == 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-    }
-    Ok(())
-}
-
 #[test]
 fn duplicate_folder_rejects_descendants_and_keeps_links() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -943,7 +796,6 @@ fn duplicate_folder_rejects_descendants_and_keeps_links() -> Result<()> {
     let child = source.join("child");
     fs::create_dir_all(&child)?;
     fs::write(child.join("text"), "contents")?;
-    #[cfg(unix)]
     std::os::unix::fs::symlink("missing", source.join("link"))?;
     let control = Control::default();
     let sources = std::slice::from_ref(&source);
@@ -957,7 +809,6 @@ fn duplicate_folder_rejects_descendants_and_keeps_links() -> Result<()> {
     assert!(report.error.is_none());
     assert_eq!(report.done, [(source.clone(), copy.clone())]);
     assert_eq!(fs::read(copy.join("child/text"))?, b"contents");
-    #[cfg(unix)]
     assert_eq!(fs::read_link(copy.join("link"))?, Path::new("missing"));
     Ok(())
 }

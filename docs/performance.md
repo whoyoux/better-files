@@ -7,7 +7,7 @@ Measured 21 December 2026 on an Apple M1 MacBook Air with 16 GB RAM, macOS 27.2.
 | 10,000 | 0.49 ms | 0.99 ms | 31.46 ms | 36.97 ms |
 | 100,000 | 0.58 ms | 1.17 ms | 341.94 ms | 401.43 ms |
 
-The first sample ends when the scan produces a sorted preview of the first 128 directory entries. The final rows can change order after the full scan. Full time includes metadata, sorting and the initial visible index. These are warm filesystem measurements. They exclude task scheduling, GPUI layout, drawing and display latency. First-frame performance, cold cache, network shares and Windows remain unmeasured.
+The first sample ends when the scan produces a sorted preview of the first 128 directory entries. The final rows can change order after the full scan. Full time includes metadata, sorting and the initial visible index. These are warm filesystem measurements. They exclude task scheduling, GPUI layout, drawing and display latency. First-frame performance, cold cache and network shares remain unmeasured.
 
 To repeat, compile the standalone driver and point it at a disposable fixture with at least 128 entries. The driver reads the directory 51 times.
 

@@ -7,8 +7,6 @@ Source code:
     https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
     https://github.com/sekrit-twc/zimg/archive/refs/tags/release-3.0.6.tar.gz
     https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz
-    https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n13.1.15.0.tar.gz
-    https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz
 
 ==== ffmpeg-9.0.3/COPYING.LGPLv2.1 ====
 

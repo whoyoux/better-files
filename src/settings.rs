@@ -55,105 +55,53 @@ pub fn bind(cx: &mut App) {
         .and_then(|d| std::fs::read(d.join("keys.json")).ok())
         .and_then(|bytes| serde_json::from_slice::<BTreeMap<String, String>>(&bytes).ok())
         .unwrap_or_default();
-    let mut bind =
-        |name: &str, mac: &'static str, windows: &'static str, action: Box<dyn Action>| {
-            let default = if cfg!(target_os = "macos") {
-                mac
-            } else {
-                windows
-            };
-            let key = config.get(name).map_or(default, String::as_str);
-            // GPUI turns shifted punctuation into the resulting character.
-            let key = match key {
-                "cmd-shift-." => "cmd->",
-                "ctrl-shift-." => "ctrl->",
-                other => other,
-            };
-            let predicate = name
-                .starts_with("files.")
-                .then(|| std::rc::Rc::new(KeyBindingContextPredicate::parse("FileList").unwrap()));
-            let load =
-                |s| KeyBinding::load(s, action.boxed_clone(), predicate.clone(), false, None, cx);
-            if let Ok(binding) = load(key).or_else(|_| load(default)) {
-                cx.bind_keys([binding]);
-            }
+    let mut bind = |name: &str, default: &'static str, action: Box<dyn Action>| {
+        let key = config.get(name).map_or(default, String::as_str);
+        // GPUI turns shifted punctuation into the resulting character.
+        let key = match key {
+            "cmd-shift-." => "cmd->",
+            other => other,
         };
-    bind("files.select_all", "cmd-a", "ctrl-a", Box::new(SelectItems));
-    bind(
-        "new_folder",
-        "cmd-shift-n",
-        "ctrl-shift-n",
-        Box::new(NewFolder),
-    );
-    bind("files.rename", "f2", "f2", Box::new(RenameItem));
-    bind(
-        "files.trash",
-        "cmd-backspace",
-        "delete",
-        Box::new(TrashItems),
-    );
-    bind("files.copy", "cmd-c", "ctrl-c", Box::new(CopyItems));
-    bind("files.paste", "cmd-v", "ctrl-v", Box::new(PasteItems));
-    bind("files.cut", "cmd-x", "ctrl-x", Box::new(CutItems));
-    bind(
-        "files.terminal",
-        "cmd-alt-t",
-        "ctrl-alt-t",
-        Box::new(OpenTerminal),
-    );
-    bind("files.editor", "cmd-e", "ctrl-e", Box::new(OpenEditor));
-    bind(
-        "files.properties",
-        "cmd-i",
-        "alt-enter",
-        Box::new(ShowProperties),
-    );
-    bind(
-        "files.convert",
-        "cmd-shift-e",
-        "ctrl-shift-e",
-        Box::new(ConvertItems),
-    );
-    bind("files.preview", "space", "space", Box::new(PreviewItem));
-    bind("files.undo", "cmd-z", "ctrl-z", Box::new(UndoItems));
-    bind("files.new", "cmd-n", "ctrl-n", Box::new(NewFile));
-    bind("address", "cmd-l", "ctrl-l", Box::new(Address));
-    bind("filter", "cmd-f", "ctrl-f", Box::new(Filter));
-    bind(
-        "search",
-        "cmd-shift-f",
-        "ctrl-shift-f",
-        Box::new(SearchBelow),
-    );
-    bind(
-        "search.contents",
-        "cmd-alt-f",
-        "ctrl-alt-f",
-        Box::new(SearchContents),
-    );
-    bind("new_tab", "cmd-t", "ctrl-t", Box::new(NewTab));
-    bind("close_tab", "cmd-w", "ctrl-w", Box::new(CloseTab));
-    bind("hidden", "cmd->", "ctrl->", Box::new(ToggleHidden));
-    bind("split", "cmd-\\", "ctrl-\\", Box::new(ToggleSplit));
-    bind("files.pane", "tab", "tab", Box::new(SwitchPane));
-    bind("grid", "cmd-shift-g", "ctrl-shift-g", Box::new(ToggleGrid));
-    bind(
-        "copy_path",
-        "cmd-shift-c",
-        "ctrl-shift-c",
-        Box::new(CopyPath),
-    );
-    bind("back", "cmd-[", "alt-left", Box::new(GoBack));
-    bind("forward", "cmd-]", "alt-right", Box::new(GoForward));
-    bind("up", "cmd-up", "alt-up", Box::new(GoUp));
-    bind("refresh", "cmd-r", "f5", Box::new(Reload));
-    bind(
-        "theme",
-        "cmd-shift-l",
-        "ctrl-shift-l",
-        Box::new(ToggleTheme),
-    );
-    bind("quit", "cmd-q", "alt-f4", Box::new(Quit));
+        let predicate = name
+            .starts_with("files.")
+            .then(|| std::rc::Rc::new(KeyBindingContextPredicate::parse("FileList").unwrap()));
+        let load =
+            |s| KeyBinding::load(s, action.boxed_clone(), predicate.clone(), false, None, cx);
+        if let Ok(binding) = load(key).or_else(|_| load(default)) {
+            cx.bind_keys([binding]);
+        }
+    };
+    bind("files.select_all", "cmd-a", Box::new(SelectItems));
+    bind("new_folder", "cmd-shift-n", Box::new(NewFolder));
+    bind("files.rename", "f2", Box::new(RenameItem));
+    bind("files.trash", "cmd-backspace", Box::new(TrashItems));
+    bind("files.copy", "cmd-c", Box::new(CopyItems));
+    bind("files.paste", "cmd-v", Box::new(PasteItems));
+    bind("files.cut", "cmd-x", Box::new(CutItems));
+    bind("files.terminal", "cmd-alt-t", Box::new(OpenTerminal));
+    bind("files.editor", "cmd-e", Box::new(OpenEditor));
+    bind("files.properties", "cmd-i", Box::new(ShowProperties));
+    bind("files.convert", "cmd-shift-e", Box::new(ConvertItems));
+    bind("files.preview", "space", Box::new(PreviewItem));
+    bind("files.undo", "cmd-z", Box::new(UndoItems));
+    bind("files.new", "cmd-n", Box::new(NewFile));
+    bind("address", "cmd-l", Box::new(Address));
+    bind("filter", "cmd-f", Box::new(Filter));
+    bind("search", "cmd-shift-f", Box::new(SearchBelow));
+    bind("search.contents", "cmd-alt-f", Box::new(SearchContents));
+    bind("new_tab", "cmd-t", Box::new(NewTab));
+    bind("close_tab", "cmd-w", Box::new(CloseTab));
+    bind("hidden", "cmd->", Box::new(ToggleHidden));
+    bind("split", "cmd-\\", Box::new(ToggleSplit));
+    bind("files.pane", "tab", Box::new(SwitchPane));
+    bind("grid", "cmd-shift-g", Box::new(ToggleGrid));
+    bind("copy_path", "cmd-shift-c", Box::new(CopyPath));
+    bind("back", "cmd-[", Box::new(GoBack));
+    bind("forward", "cmd-]", Box::new(GoForward));
+    bind("up", "cmd-up", Box::new(GoUp));
+    bind("refresh", "cmd-r", Box::new(Reload));
+    bind("theme", "cmd-shift-l", Box::new(ToggleTheme));
+    bind("quit", "cmd-q", Box::new(Quit));
 }
 
 fn load(name: &str) -> serde_json::Value {

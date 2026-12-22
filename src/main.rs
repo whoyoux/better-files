@@ -1,4 +1,3 @@
-#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 #[macro_use]
 mod lang;
 mod archive;
@@ -8,8 +7,6 @@ mod commands;
 mod convert;
 mod converter;
 mod dragging;
-#[cfg(windows)]
-mod drives;
 mod files;
 mod git;
 mod icons;
@@ -120,8 +117,6 @@ struct Browser {
     converter: converter::Converter,
     favorites: Vec<(String, PathBuf)>,
     locations: Vec<(String, PathBuf)>,
-    #[cfg(windows)]
-    scanning_drives: bool,
     update: Option<update::Ready>,
     /// Percentage of an update being downloaded.
     updating: Arc<std::sync::atomic::AtomicU32>,
@@ -146,14 +141,11 @@ impl Browser {
                 }
             }
         }
-        #[cfg(target_os = "macos")]
         let locations = vec![
             ("Applications".into(), "/Applications".into()),
             ("Volumes".into(), "/Volumes".into()),
             ("Macintosh HD".into(), "/".into()),
         ];
-        #[cfg(not(target_os = "macos"))]
-        let locations = Vec::new();
         let address = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Go to folder")));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Filter files")));
         let name = cx.new(|cx| InputState::new(window, cx));
@@ -260,14 +252,10 @@ impl Browser {
             converter: Default::default(),
             favorites,
             locations,
-            #[cfg(windows)]
-            scanning_drives: false,
             update: None,
             updating: Arc::new(update::IDLE.into()),
             restarting: false,
         };
-        #[cfg(windows)]
-        browser.watch_drives(window, cx);
         browser.watch_folders(window, cx);
         // Only direct changes are watched. Edits deeper down show after coming back.
         cx.observe_window_activation(window, |this, window, cx| {
@@ -376,70 +364,7 @@ impl Browser {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        #[cfg(windows)]
-        self.refresh_drives(true, cx);
         self.reload(cx);
-    }
-
-    #[cfg(windows)]
-    fn watch_drives(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.refresh_drives(true, cx);
-        cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() {
-                this.refresh_drives(false, cx);
-            }
-        })
-        .detach();
-        cx.spawn_in(window, async move |weak, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(4))
-                    .await;
-                if weak
-                    .update_in(cx, |this, window, cx| {
-                        if window.is_window_active() {
-                            this.refresh_drives(false, cx);
-                        }
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
-    #[cfg(windows)]
-    fn refresh_drives(&mut self, force: bool, cx: &mut Context<Self>) {
-        if self.scanning_drives {
-            return;
-        }
-        self.scanning_drives = true;
-        let previous: Vec<_> = if force {
-            Vec::new()
-        } else {
-            self.locations
-                .iter()
-                .map(|(_, path)| path.clone())
-                .collect()
-        };
-        let task = cx
-            .background_executor()
-            .spawn(async move { drives::scan(&previous) });
-        cx.spawn(async move |weak, cx| {
-            let locations = task.await;
-            let _ = weak.update(cx, |this, cx| {
-                this.scanning_drives = false;
-                if let Some(locations) = locations
-                    && locations != this.locations
-                {
-                    this.locations = locations;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
 
     fn watch_folders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -873,11 +798,10 @@ fn main() {
                     window_min_size: Some(size(px(720.), px(420.))),
                     titlebar: Some(TitlebarOptions {
                         title: Some("Better Files".into()),
-                        appears_transparent: cfg!(target_os = "macos"),
-                        traffic_light_position: cfg!(target_os = "macos")
-                            .then_some(point(px(13.), px(15.))),
+                        appears_transparent: true,
+                        traffic_light_position: Some(point(px(13.), px(15.))),
                     }),
-                    app_owns_titlebar_drag: cfg!(target_os = "macos"),
+                    app_owns_titlebar_drag: true,
                     ..Default::default()
                 },
                 cx,

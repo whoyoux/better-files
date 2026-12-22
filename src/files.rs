@@ -53,13 +53,6 @@ pub enum Scope {
 
 impl Entry {
     pub fn is_hidden(item: &fs::DirEntry) -> bool {
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            if item.metadata().is_ok_and(|m| m.file_attributes() & 2 != 0) {
-                return true;
-            }
-        }
         item.file_name().as_encoded_bytes().starts_with(b".")
     }
 

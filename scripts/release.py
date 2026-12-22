@@ -28,7 +28,7 @@ def require(ok, message):
 def verify_feed(folder, channel):
     index = folder / f"releases.{channel}.json"
     assets = json.loads(index.read_bytes())["Assets"]
-    require(len(assets) == 1, "Expected one full package per platform")
+    require(len(assets) == 1, "Expected one full package")
     item = assets[0]
     name = f"{PRODUCT}-{VERSION}-{channel}-full.nupkg"
     require(item["Type"] == "Full" and item["FileName"] == name and
@@ -76,17 +76,6 @@ def sign(index, key):
     return signature
 
 
-def verify_windows(folder):
-    index, package = verify_feed(folder, "win-x64")
-    setup = folder / f"{PRODUCT}-win-x64-Setup.exe"
-    require(setup.is_file() and not setup.is_symlink(), "Missing Windows installer")
-    with setup.open("rb") as installer:
-        require(installer.read(2) == b"MZ", "Invalid Windows installer")
-        installer.seek(-package.stat().st_size, os.SEEK_END)
-        require(installer.read() == package.read_bytes(), "Installer and update package differ")
-    return index
-
-
 def assemble():
     secret = os.environ.pop("BF_UPDATE_SIGNING_KEY", "")
     require(secret, "Missing update signing key")
@@ -107,9 +96,7 @@ def assemble():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--assemble", action="store_true", help="Verify and sign dist on the release runner")
-    modes.add_argument("--windows", type=Path, help="Verify an existing Windows artifact directory")
+    parser.add_argument("--assemble", action="store_true", help="Verify and sign dist on the release runner")
     args = parser.parse_args()
     if args.assemble:
         assemble()
@@ -117,6 +104,3 @@ if __name__ == "__main__":
         _, package = verify_feed(DIST, "osx-arm64")
         verify_mac(package, DIST / "Better Files.app")
         print("Verified local macOS package")
-        if args.windows:
-            verify_windows(args.windows)
-            print("Verified Windows package")

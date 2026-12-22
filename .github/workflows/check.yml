@@ -34,7 +34,7 @@ jobs:
         run: |
           test "$GITHUB_REF" = refs/heads/main
           [[ "$REQUESTED" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          tr -d '\r' < Cargo.toml | grep -Fxq "version = \"$REQUESTED\""
+          grep -Fxq "version = \"$REQUESTED\"" Cargo.toml
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - run: rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0

@@ -15,38 +15,22 @@ pub fn rename(source: &Path, destination: &Path) -> Result<()> {
 
 /// The same exclusive rename, keeping the system error for callers that handle it.
 pub(crate) fn try_rename(source: &Path, destination: &Path) -> io::Result<()> {
-    #[cfg(target_os = "macos")]
-    {
-        use std::{ffi::CString, os::unix::ffi::OsStrExt};
-        let from = CString::new(source.as_os_str().as_bytes())?;
-        let to = CString::new(destination.as_os_str().as_bytes())?;
-        // SAFETY: Both NUL-terminated strings live through the synchronous call.
-        if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
-            return Ok(());
-        }
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(libc::ENOTSUP) {
-            return rename_over_placeholder(source, destination);
-        }
-        Err(error)
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let from = CString::new(source.as_os_str().as_bytes())?;
+    let to = CString::new(destination.as_os_str().as_bytes())?;
+    // SAFETY: Both NUL-terminated strings live through the synchronous call.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        return Ok(());
     }
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
-        let from = wide(source).map_err(io::Error::other)?;
-        let to = wide(destination).map_err(io::Error::other)?;
-        // SAFETY: Both paths are NUL-terminated. Zero flags forbid replacement
-        // and disable the cross-volume copy-and-delete fallback.
-        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::ENOTSUP) {
+        return rename_over_placeholder(source, destination);
     }
+    Err(error)
 }
 
 /// exFAT, FAT and some network volumes have no exclusive rename. Claim the name
 /// with an exclusive create, then replace only that empty placeholder.
-#[cfg(target_os = "macos")]
 fn rename_over_placeholder(source: &Path, destination: &Path) -> io::Result<()> {
     use std::fs;
     let directory = source.symlink_metadata()?.is_dir();
@@ -66,15 +50,6 @@ fn rename_over_placeholder(source: &Path, destination: &Path) -> io::Result<()> 
             let _ = fs::remove_file(destination);
         }
     })
-}
-
-#[cfg(windows)]
-pub(crate) fn wide(path: &Path) -> Result<Vec<u16>> {
-    use std::os::windows::ffi::OsStrExt;
-    let mut units: Vec<_> = path.as_os_str().encode_wide().collect();
-    anyhow::ensure!(!units.contains(&0), "Invalid path");
-    units.push(0);
-    Ok(units)
 }
 
 #[test]
