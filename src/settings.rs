@@ -27,6 +27,8 @@ actions!(
         UndoItems,
         Address,
         Filter,
+        SearchBelow,
+        ShowInFolder,
         NewTab,
         CloseTab,
         ToggleHidden,
@@ -102,6 +104,12 @@ pub fn bind(cx: &mut App) {
     bind("files.new", "cmd-n", "ctrl-n", Box::new(NewFile));
     bind("address", "cmd-l", "ctrl-l", Box::new(Address));
     bind("filter", "cmd-f", "ctrl-f", Box::new(Filter));
+    bind(
+        "search",
+        "cmd-shift-f",
+        "ctrl-shift-f",
+        Box::new(SearchBelow),
+    );
     bind("new_tab", "cmd-t", "ctrl-t", Box::new(NewTab));
     bind("close_tab", "cmd-w", "ctrl-w", Box::new(CloseTab));
     bind("hidden", "cmd->", "ctrl->", Box::new(ToggleHidden));

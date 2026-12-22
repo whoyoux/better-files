@@ -11,6 +11,7 @@ mod jobs;
 mod marquee;
 mod properties;
 mod rename;
+mod search;
 mod settings;
 mod system;
 mod transfer;
@@ -445,6 +446,7 @@ impl Browser {
             self.message = None;
         }
         self.reload_page(self.active, cx);
+        self.search_page(self.active, true, cx);
     }
     fn reload_page(&mut self, index: usize, cx: &mut Context<Self>) {
         self.scan_page(index, false, cx);
@@ -522,9 +524,7 @@ impl Browser {
         let page = &mut self.tabs[self.active];
         if page.tab.query != query {
             page.tab.query = query;
-            page.tab.rebuild(self.hidden);
-            page.scroll.scroll_to_item(0, ScrollStrategy::Top);
-            cx.notify();
+            self.query_changed(cx);
         }
     }
     fn reset_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -536,6 +536,7 @@ impl Browser {
         let query = self.tab().query.clone();
         self.filter
             .update(cx, |input, cx| input.set_value(query, window, cx));
+        self.label_filter(window, cx);
         cx.notify();
     }
     fn switch_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -550,6 +551,7 @@ impl Browser {
         t.entries.clear();
         t.visible.clear();
         t.query.clear();
+        t.search = None;
         self.tabs[self.active].scroll = UniformListScrollHandle::new();
         self.reset_view(window, cx);
         self.reload(cx);
@@ -689,6 +691,9 @@ impl Browser {
         self.save_appearance(Theme::global(cx).is_dark(), cx);
         for page in &mut self.tabs {
             page.tab.rebuild(self.hidden);
+        }
+        for i in 0..self.tabs.len() {
+            self.search_page(i, true, cx);
         }
         cx.notify();
     }

@@ -187,13 +187,13 @@ impl Browser {
                 self.reload_page(i, cx);
                 continue;
             }
-            if !folders.contains(&tab.path) {
+            if !folders.contains(&tab.path) && tab.search.is_none() {
                 continue;
             }
             if tab.generation == generation && job.kind != Kind::Trash {
                 let here: Vec<_> = done
                     .iter()
-                    .filter(|(_, to)| to.parent() == Some(&tab.path))
+                    .filter(|(_, to)| tab.search.is_some() || to.parent() == Some(&tab.path))
                     .map(|(_, to)| to.clone())
                     .collect();
                 if !here.is_empty() {
@@ -201,6 +201,9 @@ impl Browser {
                 }
             }
             self.reload_page(i, cx);
+        }
+        for i in 0..self.tabs.len() {
+            self.search_page(i, true, cx);
         }
         cx.notify();
     }

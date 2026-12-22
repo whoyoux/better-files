@@ -1,6 +1,8 @@
+use crate::search::Progress;
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::{Arc, atomic::Ordering},
     time::SystemTime,
 };
 
@@ -25,17 +27,19 @@ pub struct Entry {
     key: String,
 }
 
-pub fn scan(
-    path: &Path,
-    mut preview: impl FnMut(Vec<Entry>),
-    cancelled: impl Fn() -> bool,
-) -> io::Result<Vec<Entry>> {
-    let mut entries = Vec::new();
-    for item in fs::read_dir(path)? {
-        if cancelled() {
-            return Err(io::ErrorKind::Interrupted.into());
+impl Entry {
+    pub fn is_hidden(item: &fs::DirEntry) -> bool {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if item.metadata().is_ok_and(|m| m.file_attributes() & 2 != 0) {
+                return true;
+            }
         }
-        let item = item?;
+        item.file_name().as_encoded_bytes().starts_with(b".")
+    }
+
+    pub fn read(item: &fs::DirEntry) -> Self {
         let path = item.path();
         let name = item.file_name().to_string_lossy().into_owned();
         let meta = item.metadata().ok();
@@ -54,24 +58,49 @@ pub fn scan(
                 .map(|x| x.to_string_lossy().to_uppercase())
                 .unwrap_or("File".into())
         };
-        let hidden = name.starts_with('.');
-        #[cfg(windows)]
-        let hidden = hidden
-            || meta.as_ref().is_some_and(|m| {
-                use std::os::windows::fs::MetadataExt;
-                m.file_attributes() & 2 != 0
-            });
-        entries.push(Entry {
+        Self {
             path,
             kind,
             key: name.to_lowercase(),
             name,
             directory,
-            hidden,
+            hidden: Self::is_hidden(item),
             link,
             size: meta.as_ref().filter(|m| m.is_file()).map(|m| m.len()),
             modified: meta.and_then(|m| m.modified().ok()),
-        });
+        }
+    }
+
+    /// The query must be lowercase.
+    pub fn matches(&self, query: &str) -> bool {
+        self.key.contains(query)
+    }
+}
+
+/// Results from below the folder, shown in place of its own entries.
+pub struct Search {
+    pub results: Vec<Entry>,
+    pub progress: Arc<Progress>,
+    pub running: bool,
+}
+
+impl Drop for Search {
+    fn drop(&mut self) {
+        self.progress.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+pub fn scan(
+    path: &Path,
+    mut preview: impl FnMut(Vec<Entry>),
+    cancelled: impl Fn() -> bool,
+) -> io::Result<Vec<Entry>> {
+    let mut entries = Vec::new();
+    for item in fs::read_dir(path)? {
+        if cancelled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        entries.push(Entry::read(&item?));
         if entries.len() == 128 {
             let mut early = entries.clone();
             sort_entries(&mut early);
@@ -82,7 +111,7 @@ pub fn scan(
     Ok(entries)
 }
 
-fn sort_entries(entries: &mut [Entry]) {
+pub fn sort_entries(entries: &mut [Entry]) {
     entries.sort_unstable_by(|a, b| {
         b.directory
             .cmp(&a.directory)
@@ -101,11 +130,19 @@ pub struct Tab {
     pub back: Vec<PathBuf>,
     pub forward: Vec<PathBuf>,
     pub query: String,
+    /// Look below this folder too.
+    pub deep: bool,
+    pub search: Option<Search>,
     pub column: Column,
     pub descending: bool,
     pub loading: bool,
     pub error: Option<String>,
     pub generation: u64,
+}
+
+// Borrows only these fields, so callers can change the selection meanwhile.
+fn rows<'a>(search: &'a Option<Search>, entries: &'a [Entry]) -> &'a [Entry] {
+    search.as_ref().map_or(entries, |search| &search.results)
 }
 
 impl Tab {
@@ -120,6 +157,8 @@ impl Tab {
             back: vec![],
             forward: vec![],
             query: String::new(),
+            deep: false,
+            search: None,
             column: Column::Name,
             descending: false,
             loading: true,
@@ -127,18 +166,26 @@ impl Tab {
             generation: 0,
         }
     }
+    pub fn wants_search(&self) -> bool {
+        self.deep && !self.query.is_empty()
+    }
+    /// What the list shows: search results if there are any, else the folder.
+    pub fn rows(&self) -> &[Entry] {
+        rows(&self.search, &self.entries)
+    }
     pub fn rebuild(&mut self, hidden: bool) {
         let q = self.query.to_lowercase();
         self.visible = self
-            .entries
+            .rows()
             .iter()
             .enumerate()
-            .filter(|(_, e)| (hidden || !e.hidden) && e.key.contains(&q))
+            .filter(|(_, e)| (hidden || !e.hidden) && e.matches(&q))
             .map(|(i, _)| i)
             .collect();
         if self.column != Column::Name || self.descending {
+            let rows = rows(&self.search, &self.entries);
             self.visible.sort_unstable_by(|&i, &j| {
-                let (a, b) = (&self.entries[i], &self.entries[j]);
+                let (a, b) = (&rows[i], &rows[j]);
                 b.directory
                     .cmp(&a.directory)
                     .then_with(|| {
@@ -158,10 +205,11 @@ impl Tab {
             });
         }
         if !self.selected.is_empty() {
+            let rows = rows(&self.search, &self.entries);
             self.selected = self
                 .visible
                 .iter()
-                .filter_map(|&i| self.selected.take(&self.entries[i].path))
+                .filter_map(|&i| self.selected.take(&rows[i].path))
                 .collect();
             if !self
                 .lead
@@ -180,17 +228,18 @@ impl Tab {
     }
     pub fn pick(&mut self, row: usize, toggle: bool, range: bool) {
         let path = self.row(row).path.clone();
+        let rows = rows(&self.search, &self.entries);
         if range {
             let from = self
                 .visible
                 .iter()
-                .position(|&i| Some(&self.entries[i].path) == self.anchor.as_ref())
+                .position(|&i| Some(&rows[i].path) == self.anchor.as_ref())
                 .unwrap_or(0);
             if !toggle {
                 self.selected.clear();
             }
             for &i in &self.visible[from.min(row)..=from.max(row)] {
-                self.selected.insert(self.entries[i].path.clone());
+                self.selected.insert(rows[i].path.clone());
             }
             self.lead = Some(path);
         } else if toggle {
@@ -209,7 +258,7 @@ impl Tab {
         let paths = self
             .visible
             .iter()
-            .map(|&i| self.entries[i].path.clone())
+            .map(|&i| self.rows()[i].path.clone())
             .collect::<Vec<_>>();
         self.select(paths);
     }
@@ -217,7 +266,7 @@ impl Tab {
         let selected = self.lead.as_ref()?;
         self.visible
             .iter()
-            .position(|&i| self.entries[i].path == *selected)
+            .position(|&i| self.rows()[i].path == *selected)
     }
     /// Next row whose name starts with the typed text. Repeating one letter cycles.
     pub fn find(&self, typed: &str) -> Option<usize> {
@@ -240,7 +289,7 @@ impl Tab {
         search(&typed, current.unwrap_or(0))
     }
     pub fn row(&self, index: usize) -> &Entry {
-        &self.entries[self.visible[index]]
+        &self.rows()[self.visible[index]]
     }
 }
 

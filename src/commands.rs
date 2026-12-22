@@ -1,12 +1,31 @@
 use super::*;
 use jobs::{Job, Kind};
 use std::path::Path;
-use transfer::{Conflict, Report};
+use transfer::{Conflict, Conflicts, Report};
 
 pub(super) enum NameAction {
     File,
     Folder,
     Rename(PathBuf),
+}
+
+fn ask_about_shared_name(
+    found: &Conflicts,
+    w: &mut Window,
+    cx: &mut Context<Browser>,
+) -> impl Future<Output = Option<usize>> + use<> {
+    let name = found.shared.as_ref().and_then(|path| path.file_name());
+    let answer = w.prompt(
+        PromptLevel::Warning,
+        &format!(
+            "Several items are named “{}”",
+            name.unwrap_or_default().to_string_lossy()
+        ),
+        Some("Keep Both adds numbers to repeated names and to names the folder already has."),
+        &["Keep Both", "Cancel"],
+        cx,
+    );
+    async move { answer.await.ok() }
 }
 
 fn ask_about_conflicts(
@@ -52,7 +71,7 @@ fn ask_about_conflicts(
 impl Browser {
     pub(super) fn selected_files(&self) -> Vec<(PathBuf, bool)> {
         let tab = self.tab();
-        tab.entries
+        tab.rows()
             .iter()
             .filter(|e| tab.selected.contains(&e.path))
             .map(|e| (e.path.clone(), e.directory))
@@ -120,9 +139,16 @@ impl Browser {
         cx.spawn_in(w, async move |weak, cx| {
             let found = check.await;
             let choice = match &found {
-                Ok(found) if !found.is_empty() => {
+                Ok(found) if found.shared.is_some() => {
+                    let answer = weak.update_in(cx, |_, w, cx| ask_about_shared_name(found, w, cx));
+                    match answer {
+                        Ok(answer) => (answer.await == Some(0)).then_some(Conflict::KeepBoth),
+                        Err(_) => None,
+                    }
+                }
+                Ok(found) if !found.existing.is_empty() => {
                     let answer = weak.update_in(cx, |_, w, cx| {
-                        ask_about_conflicts(found, &paths, &destination, w, cx)
+                        ask_about_conflicts(&found.existing, &paths, &destination, w, cx)
                     });
                     match answer {
                         Ok(answer) => match answer.await {
@@ -281,9 +307,14 @@ impl Browser {
             cx.notify();
             return;
         }
-        let folder = self.tab().path.clone();
-        let target = folder.join(name);
         let action = self.naming.take().unwrap();
+        // A search result can live below the open folder.
+        let folder = match &action {
+            NameAction::Rename(source) => source.parent().map(Path::to_owned),
+            _ => None,
+        }
+        .unwrap_or_else(|| self.tab().path.clone());
+        let target = folder.join(name);
         self.focus.focus(w, cx);
         self.run_job(
             Job {

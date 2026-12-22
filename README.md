@@ -15,7 +15,7 @@ View full size in [Clarity Light](docs/better-files-0.2.0-light.png) or [Clarity
 
 ## Working with files
 
-Browse local folders, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Scrollbars stay visible whenever a list is longer than the window. Filesystem scans run in the background. The virtual list renders the visible rows. Drag a column edge or the sidebar edge to resize it. Open tabs, widths, appearance and hidden-file visibility persist across launches.
+Browse local folders, search below them by name, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Scrollbars stay visible whenever a list is longer than the window. Filesystem scans run in the background. The virtual list renders the visible rows. Drag a column edge or the sidebar edge to resize it. Open tabs, widths, appearance and hidden-file visibility persist across launches.
 
 Click the arrow next to a sidebar location to browse its subfolders there. Drop files on any of them.
 
@@ -26,10 +26,11 @@ Right-click an item to open it, choose an application, open it in your editor or
 - Drag from empty space or the blank part of a row to select a range. Hold Command on Mac or Ctrl on Windows to add to the selection. Move to the top or bottom edge to scroll. Escape cancels the gesture.
 - Drag a name or icon onto a folder, tab, sidebar location or breadcrumb to move. Hold Option on Mac or Ctrl on Windows to copy. A label by the pointer names the destination and says whether the drop moves or copies. Only the receiving folder is outlined, and the status bar confirms where the items went. Escape cancels. Incoming files from other apps are copied. macOS also supports dragging files out of the window.
 - Cut applies within Better Files while the clipboard remains unchanged. Press Escape to cancel a cut.
+- To search below the open folder, press the tree button next to the filter or use the shortcut, then type part of a name. Results appear as they are found, up to 10,000, with their location beside the name. Everything in the list works on results too, plus Show in Folder. Links are not followed. On macOS, searching from above leaves out your Library folder, apps and media libraries, because reading them triggers permission requests. Open such a folder to search inside it.
 - If a name is taken, choose Keep Both, Replace or Skip. Replace moves the existing item to the system Trash. Folders are replaced whole, not merged. A same-folder copy gets a new name.
 - Moving to another volume copies the item, checks the copy, then removes the original. The status bar shows progress for anything that has to be copied. Cancel stops it, even partway through a large file. Completed items remain in place.
 - Undo puts moved and renamed items back, and sends copies and new items to the system Trash. It covers the last 50 actions since launch and never replaces a newer file. Restore deleted items from the Trash itself.
-- Open folders refresh by themselves when another app changes them. Refresh manually if a network drive does not report changes. Recursive search is still planned.
+- Open folders refresh by themselves when another app changes them. Refresh manually if a network drive does not report changes.
 
 ## Run from source
 
@@ -59,6 +60,7 @@ Type the start of a name to jump to it. Use arrows to select, Enter or double-cl
 | Properties | ⌘I | Alt+Enter | `files.properties` |
 | Edit path | ⌘L | Ctrl+L | `address` |
 | Filter this folder | ⌘F | Ctrl+F | `filter` |
+| Search subfolders | ⌘⇧F | Ctrl+Shift+F | `search` |
 | New tab | ⌘T | Ctrl+T | `new_tab` |
 | Close tab | ⌘W | Ctrl+W | `close_tab` |
 | Back / forward | ⌘[ / ⌘] | Alt+Left / Right | `back`, `forward` |

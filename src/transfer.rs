@@ -76,13 +76,27 @@ pub fn move_pairs(pairs: Vec<(PathBuf, PathBuf)>, control: &Control) -> Report {
     report
 }
 
-/// Existing items a transfer would collide with. Items already in the
-/// destination are not conflicts: copying duplicates them, moving ignores them.
-pub fn conflicts(sources: &[PathBuf], destination: &Path) -> Result<Vec<PathBuf>> {
-    let mut found = Vec::new();
+#[derive(Default)]
+pub struct Conflicts {
+    /// Items the destination already has.
+    pub existing: Vec<PathBuf>,
+    /// A name that several sources share.
+    pub shared: Option<PathBuf>,
+}
+
+/// What a transfer would collide with. Items already in the destination are
+/// not conflicts: copying duplicates them, moving ignores them.
+pub fn conflicts(sources: &[PathBuf], destination: &Path) -> Result<Conflicts> {
+    let mut found = Conflicts::default();
+    let mut targets = HashSet::new();
     for job in plan(sources, destination, false, &AtomicBool::new(false))? {
-        if job.taken()? && !found.contains(&job.target) {
-            found.push(job.target);
+        if job.duplicate {
+            continue;
+        }
+        if !targets.insert(job.target.clone()) {
+            found.shared = Some(job.target);
+        } else if job.taken()? {
+            found.existing.push(job.target);
         }
     }
     Ok(found)
@@ -1009,7 +1023,9 @@ fn keep_both_and_skip_leave_the_existing_item() -> Result<()> {
     let existing = sources.pop().unwrap();
     let out = existing.parent().unwrap();
     let control = Control::default();
-    assert_eq!(conflicts(&sources, out)?, std::slice::from_ref(&existing));
+    let found = conflicts(&sources, out)?;
+    assert_eq!(found.existing, std::slice::from_ref(&existing));
+    assert_eq!(found.shared.as_ref(), Some(&existing));
     let skipped = transfer(&sources, out, true, Conflict::Skip, &control);
     assert!(skipped.error.is_none() && skipped.done.is_empty());
     assert_eq!(skipped.skipped, 2);

@@ -120,6 +120,25 @@ fn cell(col: Column, widths: Widths) -> Div {
         Column::Size => base.flex_shrink_0().w(px(widths[2])).justify_end(),
     }
 }
+fn search_status(count: usize, search: &files::Search) -> String {
+    let progress = &search.progress;
+    let found = if progress.full.load(Ordering::Relaxed) {
+        format!("First {} matches, type more to narrow", search::LIMIT)
+    } else {
+        format!("{count} match{}", if count == 1 { "" } else { "es" })
+    };
+    let skipped = progress.skipped.load(Ordering::Relaxed);
+    if search.running {
+        let checked = progress.checked.load(Ordering::Relaxed);
+        format!("{found}   ·   Searching, {checked} checked")
+    } else if skipped > 0 {
+        let s = if skipped == 1 { "" } else { "s" };
+        format!("{found}   ·   {skipped} folder{s} not searched")
+    } else {
+        found
+    }
+}
+
 impl Browser {
     fn row(&self, i: usize, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tab();
@@ -132,6 +151,14 @@ impl Browser {
         let directory = entry.directory;
         let origin = path.clone();
         let label = entry.name.clone();
+        let searching = tab.search.is_some();
+        // Where a result lives, relative to the open folder.
+        let below = path
+            .parent()
+            .filter(|_| searching)
+            .and_then(|parent| parent.strip_prefix(&tab.path).ok())
+            .filter(|below| !below.as_os_str().is_empty())
+            .map(|below| below.display().to_string());
         let name = line()
             .id(("drag", i))
             .min_w_0()
@@ -183,6 +210,17 @@ impl Browser {
                     .into_any_element()
             })
             .child(div().truncate().child(entry.name.clone()))
+            .when_some(below, |s, below| {
+                s.child(
+                    div()
+                        .flex_1()
+                        .min_w(px(60.))
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(c.low)
+                        .child(below),
+                )
+            })
             .when(entry.link, |s| {
                 s.child(Icon::new(I::ExternalLink).size(px(12.)))
             });
@@ -255,6 +293,9 @@ impl Browser {
                 let menu = if single {
                     menu.menu("Open", Box::new(OpenItem))
                         .when(directory, |m| m.menu("Open in New Tab", Box::new(OpenTab)))
+                        .when(searching, |m| {
+                            m.menu("Show in Folder", Box::new(ShowInFolder))
+                        })
                         .menu("Open With…", Box::new(OpenWith))
                         .menu(
                             if cfg!(windows) {
@@ -475,11 +516,16 @@ impl Browser {
                 crumbs.into_any_element()
             })
             .child(
-                div().ml_1().w(px(186.)).child(
+                div().ml_1().w(px(200.)).child(
                     Input::new(&self.filter)
                         .prefix(Icon::new(I::Search).small())
                         .cleanable(true),
                 ),
+            )
+            .child(
+                tool("Search subfolders", assets::IconName::FolderTree, c)
+                    .when(tab.deep, |s| s.bg(c.pick).text_color(c.ink))
+                    .on_click(cx.listener(|this, _, w, cx| this.toggle_deep(w, cx))),
             )
     }
     fn tab_bar(&self, c: Colors, dark: bool, cx: &mut Context<Self>) -> impl IntoElement {
@@ -666,7 +712,13 @@ impl Render for Browser {
         }
         let count = tab.visible.len();
         let content = if count == 0 {
-            let msg = if tab.loading {
+            let searching = tab.search.as_ref().map(|search| search.running);
+            let offer = searching.is_none() && !tab.entries.is_empty() && !tab.query.is_empty();
+            let msg = if searching == Some(true) {
+                "Searching…"
+            } else if searching.is_some() {
+                "No matches in this folder or below"
+            } else if tab.loading {
                 "Loading…"
             } else if tab.error.is_some() {
                 "Cannot read this folder"
@@ -678,8 +730,23 @@ impl Render for Browser {
             line()
                 .flex_1()
                 .justify_center()
+                .gap_3()
                 .text_color(c.low)
                 .child(msg)
+                .when(offer, |s| {
+                    s.child(
+                        div()
+                            .id("search-below")
+                            .cursor_pointer()
+                            .text_color(c.ink)
+                            .child("Search subfolders")
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                cx.stop_propagation();
+                                this.set_deep(true, w, cx);
+                            })),
+                    )
+                })
                 .into_any_element()
         } else {
             uniform_list(
@@ -725,6 +792,7 @@ impl Render for Browser {
             )
             .on_action(cx.listener(|this, _: &ShowProperties, _, cx| this.show_properties(cx)))
             .on_action(cx.listener(|this, _: &OpenItem, w, cx| this.open(w, cx)))
+            .on_action(cx.listener(|this, _: &ShowInFolder, w, cx| this.show_in_folder(w, cx)))
             .on_action(cx.listener(|this, _: &OpenTab, w, cx| {
                 if let Some(path) = this.tab().selected.first() {
                     this.open_tab(path.clone(), w, cx);
@@ -806,8 +874,11 @@ impl Render for Browser {
             .or_else(|| tab.error.clone())
             .unwrap_or_else(|| {
                 format!(
-                    "{count} item{}{}{}",
-                    if count == 1 { "" } else { "s" },
+                    "{}{}{}",
+                    match &tab.search {
+                        Some(search) => search_status(count, search),
+                        None => format!("{count} item{}", if count == 1 { "" } else { "s" }),
+                    },
                     if tab.loading {
                         "   ·   Loading…"
                     } else {
@@ -862,6 +933,11 @@ impl Render for Browser {
                     input.focus(w, cx);
                     input.select_all(w, cx);
                 })
+            }))
+            .on_action(cx.listener(|this, _: &SearchBelow, w, cx| {
+                if this.naming.is_none() {
+                    this.set_deep(true, w, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &ToggleHidden, _, cx| this.toggle_hidden(cx)))
             .on_action(cx.listener(|this, _: &ToggleTheme, w, cx| this.theme(w, cx)))
