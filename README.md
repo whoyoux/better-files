@@ -22,7 +22,7 @@ On Windows, **Drives** lists drive letters, including mapped network drives, and
 Right-click an item to open it, choose an application, reveal it in Finder or Explorer, copy, cut, rename or move it to the system Trash. Right-click empty space to create a folder or file, paste, or refresh. Command-click on Mac or Control-click on Windows toggles items. Shift-click or Shift+Arrow selects a range.
 
 - Drag from empty space or the blank part of a row to select a range. Hold Command on Mac or Ctrl on Windows to add to the selection. Move to the top or bottom edge to scroll. Escape cancels the gesture.
-- Drag a name or icon onto a folder, tab, sidebar location or breadcrumb to move. Hold Option on Mac or Ctrl on Windows to copy. Incoming files from other apps are copied. macOS also supports dragging files out of the window.
+- Drag a name or icon onto a folder, tab, sidebar location or breadcrumb to move. Hold Option on Mac or Ctrl on Windows to copy. A label by the pointer names the destination and says whether the drop moves or copies. Only the receiving folder is outlined, and the status bar confirms where the items went. Escape cancels. Incoming files from other apps are copied. macOS also supports dragging files out of the window.
 - Cut applies within Better Files while the clipboard remains unchanged. Press Escape to cancel a cut. Across volumes, copy first and verify the result before trashing the originals.
 - Existing files are never replaced. A same-folder copy gets a new name. Cancel stops a transfer between files. Completed items remain in place.
 - File operations refresh affected tabs. Refresh manually after external changes. Recursive search and live watching are still planned.

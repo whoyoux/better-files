@@ -1,5 +1,6 @@
 use super::*;
 use chrono::{DateTime, Local};
+use dragging::{DragPreview, DraggedFiles};
 use files::Column;
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::{
@@ -8,20 +9,20 @@ use gpui_kit::{
 };
 
 #[derive(Clone, Copy)]
-struct Colors {
-    bg: Rgba,
-    fg: Rgba,
-    chrome: Rgba,
-    rail: Rgba,
-    low: Rgba,
-    line: Rgba,
-    rule: Rgba,
-    ink: Rgba,
-    pick: Rgba,
-    hover: Rgba,
+pub(super) struct Colors {
+    pub(super) bg: Rgba,
+    pub(super) fg: Rgba,
+    pub(super) chrome: Rgba,
+    pub(super) rail: Rgba,
+    pub(super) low: Rgba,
+    pub(super) line: Rgba,
+    pub(super) rule: Rgba,
+    pub(super) ink: Rgba,
+    pub(super) pick: Rgba,
+    pub(super) hover: Rgba,
 }
 impl Colors {
-    fn new(dark: bool) -> Self {
+    pub(super) fn new(dark: bool) -> Self {
         let [bg, fg, chrome, rail, low, line, rule, ink, pick, hover] = if dark {
             [
                 0x191e26, 0xf0f4fc, 0x10141b, 0x141922, 0xaab8ca, 0x343f4f, 0x2e3846, 0x8abaff,
@@ -48,56 +49,10 @@ impl Colors {
         }
     }
 }
-struct DraggedFiles(std::cell::OnceCell<FileDragPaths>);
-struct DragPreview(String);
-
-impl Render for DragPreview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = Colors::new(Theme::global(cx).is_dark());
-        line()
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .shadow_md()
-            .bg(c.pick)
-            .text_color(c.ink)
-            .child(self.0.clone())
-    }
-}
-
-fn drop_target(
-    element: Stateful<Div>,
-    path: PathBuf,
-    c: Colors,
-    cx: &mut Context<Browser>,
-) -> Stateful<Div> {
-    let incoming = path.clone();
-    element
-        .drag_over::<DraggedFiles>(move |s, _, _, _| s.bg(c.pick).text_color(c.ink))
-        .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(c.pick).text_color(c.ink))
-        .on_drop(cx.listener(move |this, files: &DraggedFiles, w, cx| {
-            cx.stop_propagation();
-            let Some(files) = files.0.get() else {
-                return;
-            };
-            let paths = files.entries().iter().map(|(p, _)| p.clone()).collect();
-            let copy = if cfg!(windows) {
-                w.modifiers().control
-            } else {
-                w.modifiers().alt
-            };
-            this.transfer(paths, path.clone(), !copy, cx);
-        }))
-        .on_drop(cx.listener(move |this, files: &ExternalPaths, _, cx| {
-            cx.stop_propagation();
-            this.transfer(files.paths().to_vec(), incoming.clone(), false, cx);
-        }))
-}
-
-fn line() -> Div {
+pub(super) fn line() -> Div {
     div().flex().items_center()
 }
-fn folder() -> Div {
+pub(super) fn folder() -> Div {
     div()
         .w(px(19.))
         .h(px(15.))
@@ -153,27 +108,30 @@ impl Browser {
             .id(("drag", i))
             .min_w_0()
             .max_w_full()
-            .on_drag(DraggedFiles(Default::default()), move |drag, _, _, cx| {
-                let files = weak
-                    .update(cx, |this, _| {
-                        this.marquee = None;
-                        if this.tab().selected.contains(&origin) {
-                            this.selected_files()
-                        } else {
-                            vec![(origin.clone(), directory)]
-                        }
+            .on_drag(
+                DraggedFiles(Default::default()),
+                move |drag, grab, _, cx| {
+                    let files = weak
+                        .update(cx, |this, _| {
+                            this.marquee = None;
+                            if this.tab().selected.contains(&origin) {
+                                this.selected_files()
+                            } else {
+                                vec![(origin.clone(), directory)]
+                            }
+                        })
+                        .unwrap_or_default();
+                    let count = files.len();
+                    let _ = drag.0.set(FileDragPaths::new(files));
+                    cx.new(|_| DragPreview {
+                        browser: weak.clone(),
+                        label: label.clone(),
+                        directory,
+                        count,
+                        grab,
                     })
-                    .unwrap_or_default();
-                let count = files.len();
-                let _ = drag.0.set(FileDragPaths::new(files));
-                cx.new(|_| {
-                    DragPreview(if count > 1 {
-                        format!("{count} items")
-                    } else {
-                        label.clone()
-                    })
-                })
-            })
+                },
+            )
             .external_drag_payload(|drag: &DraggedFiles, _, _| {
                 drag.0.get().cloned().map(ExternalDragPayload::Files)
             })
@@ -210,7 +168,7 @@ impl Browser {
             .unwrap_or("—".into());
         line()
             .id(("row", i))
-            .when(directory, |row| drop_target(row, path.clone(), c, cx))
+            .when(directory, |row| self.drop_target(row, path.clone(), c, cx))
             .w_full()
             .h(px(marquee::ROW_HEIGHT))
             .border_b_1()
@@ -222,6 +180,7 @@ impl Browser {
                     .is_some_and(|(_, paths)| paths.contains(&path)),
                 |s| s.opacity(0.55),
             )
+            .when(self.is_dragged(&path), |s| s.opacity(0.45))
             .when(selected, |s| s.bg(c.pick))
             .when(!selected, |s| s.hover(move |s| s.bg(c.hover)))
             .child(cell(Column::Name).child(name))
@@ -340,7 +299,7 @@ impl Browser {
             rail = rail.child(
                 line()
                     .id(("location", i))
-                    .map(|s| drop_target(s, path.clone(), c, cx))
+                    .map(|s| self.drop_target(s, path.clone(), c, cx))
                     .rounded_md()
                     .gap(px(9.))
                     .h(px(33.))
@@ -430,7 +389,7 @@ impl Browser {
                 .child(
                     line()
                         .id(("crumb", i))
-                        .map(|s| drop_target(s, path.clone(), c, cx))
+                        .map(|s| self.drop_target(s, path.clone(), c, cx))
                         .h(px(24.))
                         .min_w_0()
                         .rounded_sm()
@@ -507,7 +466,7 @@ impl Browser {
             tabs = tabs.child(
                 line()
                     .id(("tab", i))
-                    .map(|s| drop_target(s, path.clone(), c, cx))
+                    .map(|s| self.drop_target(s, path.clone(), c, cx))
                     .gap_2()
                     .px_2()
                     .h(px(31.))
@@ -597,6 +556,7 @@ impl Browser {
 impl Render for Browser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rectangle = self.preview_marquee(window);
+        self.update_landing(window, cx);
         if self
             .cut
             .as_ref()
@@ -695,7 +655,6 @@ impl Render for Browser {
         let list_focus = self.focus.clone();
         let details = div()
             .id("details")
-            .map(|s| drop_target(s, tab.path.clone(), c, cx))
             .track_focus(&self.focus)
             .key_context("FileList")
             .on_action(cx.listener(|this, _: &OpenWith, _, cx| this.launch(system::open_with, cx)))
@@ -745,6 +704,7 @@ impl Render for Browser {
             .overflow_hidden()
             .child(header)
             .child(content)
+            .map(|s| self.drop_target(s, tab.path.clone(), c, cx))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, _, w, cx| {
@@ -788,6 +748,13 @@ impl Render for Browser {
         div()
             .key_context("Browser")
             .on_mouse_move(cx.listener(Self::move_marquee))
+            .on_drag_move(cx.listener(Self::drag_moved))
+            .on_drag_move(cx.listener(Self::external_drag_moved))
+            .on_modifiers_changed(cx.listener(|this, _, _, cx| {
+                if this.drag.is_some() {
+                    cx.notify();
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -826,6 +793,10 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab(this.active, w, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
                 if event.keystroke.key == "escape" {
+                    if cx.stop_active_drag(w) {
+                        cx.notify();
+                        return;
+                    }
                     if let Some(drag) = this.marquee.as_mut() {
                         drag.cancelled = true;
                         cx.notify();

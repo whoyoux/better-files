@@ -91,6 +91,11 @@ impl Browser {
         }
         self.run_job(
             if moving { "Moving…" } else { "Copying…" },
+            Some(format!(
+                "{} to {}",
+                if moving { "Moved" } else { "Copied" },
+                destination.display()
+            )),
             folders,
             redirects,
             move || transfer::transfer(&paths, &destination, moving, &cancel),
@@ -135,6 +140,7 @@ impl Browser {
                 let _ = weak.update(cx, |this, cx| {
                     this.run_job(
                         "Moving to Trash…",
+                        None,
                         vec![folder.clone()],
                         paths
                             .iter()
@@ -221,6 +227,7 @@ impl Browser {
                 NameAction::Folder => "Creating folder…",
                 NameAction::Rename(_) => "Renaming…",
             },
+            None,
             vec![folder],
             match &action {
                 NameAction::Rename(source) => vec![(source.clone(), target.clone())],
@@ -246,6 +253,7 @@ impl Browser {
     fn run_job(
         &mut self,
         label: &'static str,
+        done: Option<String>,
         folders: Vec<PathBuf>,
         redirects: Vec<(PathBuf, PathBuf)>,
         task: impl FnOnce() -> anyhow::Result<Vec<PathBuf>> + Send + 'static,
@@ -263,7 +271,17 @@ impl Browser {
             let _ = weak.update(cx, |this, cx| {
                 this.busy = false;
                 this.cancel_transfer = None;
-                this.message = result.as_ref().err().map(|e| format!("{e:#}"));
+                this.message = match &result {
+                    Ok(items) if items.is_empty() => None,
+                    Ok(items) => done.map(|done| match items.as_slice() {
+                        [item] => format!(
+                            "“{}” · {done}",
+                            item.file_name().unwrap_or_default().to_string_lossy()
+                        ),
+                        _ => format!("{} items · {done}", items.len()),
+                    }),
+                    Err(e) => Some(format!("{e:#}")),
+                };
                 for i in 0..this.tabs.len() {
                     let tab = &mut this.tabs[i].tab;
                     if let Ok(created) = &result

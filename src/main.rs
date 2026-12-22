@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod clipboard;
 mod commands;
+mod dragging;
 #[cfg(windows)]
 mod drives;
 mod files;
@@ -58,6 +59,8 @@ struct Browser {
     hidden: bool,
     focus: FocusHandle,
     marquee: Option<marquee::Marquee>,
+    drag: Option<dragging::Drag>,
+    landing: Option<PathBuf>,
     address: Entity<InputState>,
     filter: Entity<InputState>,
     editing: bool,
@@ -174,6 +177,8 @@ impl Browser {
             hidden,
             focus,
             marquee: None,
+            drag: None,
+            landing: None,
             address,
             filter,
             editing: false,
