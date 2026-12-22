@@ -292,6 +292,7 @@ impl Browser {
                 let menu = menu.action_context(focus.clone());
                 let menu = if single {
                     menu.menu("Open", Box::new(OpenItem))
+                        .menu("Preview", Box::new(PreviewItem))
                         .when(directory, |m| m.menu("Open in New Tab", Box::new(OpenTab)))
                         .when(searching, |m| {
                             m.menu("Show in Folder", Box::new(ShowInFolder))
@@ -781,8 +782,11 @@ impl Render for Browser {
         let details = div()
             .id("details")
             .track_focus(&self.focus)
-            // Shortcuts must not reach the list behind the Properties panel.
-            .when(self.info.is_none(), |s| s.key_context("FileList"))
+            // Shortcuts must not reach the list behind an open panel.
+            .when(self.info.is_none() && self.preview.is_none(), |s| {
+                s.key_context("FileList")
+            })
+            .on_action(cx.listener(|this, _: &PreviewItem, w, cx| this.press_space(w, cx)))
             .on_action(cx.listener(|this, _: &OpenWith, _, cx| this.launch(system::open_with, cx)))
             .on_action(cx.listener(|this, _: &OpenTerminal, _, cx| {
                 this.launch(system::open_in_terminal, cx)
@@ -955,6 +959,10 @@ impl Render for Browser {
                     }
                     return;
                 }
+                if this.preview.is_some() {
+                    this.preview_key(&event.keystroke.key, w, cx);
+                    return;
+                }
                 if event.keystroke.key == "escape" {
                     if cx.stop_active_drag(w) {
                         cx.notify();
@@ -1112,6 +1120,11 @@ impl Render for Browser {
                 self.info
                     .as_ref()
                     .map(|info| self.properties_panel(info, c, cx)),
+            )
+            .children(
+                self.preview
+                    .as_ref()
+                    .map(|open| self.preview_panel(open, c, window, cx)),
             )
     }
 }

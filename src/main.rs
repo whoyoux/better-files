@@ -9,6 +9,8 @@ mod icons;
 mod info;
 mod jobs;
 mod marquee;
+mod picture;
+mod preview;
 mod properties;
 mod rename;
 mod search;
@@ -81,6 +83,7 @@ struct Browser {
     transfer: Option<Arc<transfer::Control>>,
     watcher: Option<watch::Watcher>,
     info: Option<info::Info>,
+    preview: Option<preview::Preview>,
     tree: tree::Tree,
     widths: widths::Widths,
     /// Widths as drawn in the current window.
@@ -219,6 +222,7 @@ impl Browser {
             transfer: None,
             watcher: None,
             info: None,
+            preview: None,
             tree: Default::default(),
             widths: saved.widths.unwrap_or(widths::DEFAULT),
             fitted: widths::DEFAULT,
@@ -531,6 +535,7 @@ impl Browser {
         self.marquee = None;
         self.naming = None;
         self.editing = false;
+        self.forget_preview(window, cx);
         self.save_session(cx);
         self.focus.focus(window, cx);
         let query = self.tab().query.clone();

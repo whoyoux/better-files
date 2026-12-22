@@ -15,6 +15,7 @@ actions!(
         OpenTerminal,
         OpenEditor,
         ShowProperties,
+        PreviewItem,
         PasteInto,
         TrashItems,
         CopyItems,
@@ -100,6 +101,7 @@ pub fn bind(cx: &mut App) {
         "alt-enter",
         Box::new(ShowProperties),
     );
+    bind("files.preview", "space", "space", Box::new(PreviewItem));
     bind("files.undo", "cmd-z", "ctrl-z", Box::new(UndoItems));
     bind("files.new", "cmd-n", "ctrl-n", Box::new(NewFile));
     bind("address", "cmd-l", "ctrl-l", Box::new(Address));
