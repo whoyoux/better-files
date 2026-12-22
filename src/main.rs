@@ -1,6 +1,7 @@
 #[macro_use]
 mod lang;
 mod archive;
+mod batch;
 mod bin;
 mod clipboard;
 mod commands;
@@ -130,6 +131,7 @@ struct Browser {
     /// Opened folders, the latest first.
     recent: Vec<PathBuf>,
     jump: Option<jump::Jump>,
+    batch: Option<batch::Batch>,
     update: Option<update::Ready>,
     /// Percentage of an update being downloaded.
     updating: Arc<std::sync::atomic::AtomicU32>,
@@ -254,6 +256,7 @@ impl Browser {
             volumes: Vec::new(),
             recent: settings::recent(),
             jump: None,
+            batch: None,
             update: None,
             updating: Arc::new(update::IDLE.into()),
             restarting: false,
@@ -331,6 +334,7 @@ impl Browser {
             || self.converter.running()
             || self.converter.open()
             || self.naming.is_some()
+            || self.batch.is_some()
             || self.editing
             || self.tabs.iter().any(|page| page.tab.loading)
         {

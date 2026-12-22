@@ -77,6 +77,7 @@ impl Browser {
             return;
         }
         if self.naming.is_some()
+            || self.batch.is_some()
             || self.info.is_some()
             || self.preview.is_some()
             || self.converter.open()

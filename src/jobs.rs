@@ -281,7 +281,16 @@ impl Browser {
                         undoing: Some(Undo::Move(pairs)),
                     },
                     Arc::default(),
-                    move |control| transfer::move_pairs(back, control),
+                    move |control| {
+                        // Names can have been exchanged, which needs the right order.
+                        let renamed =
+                            |(from, to): &(PathBuf, PathBuf)| from.parent() == to.parent();
+                        if back.iter().all(renamed) {
+                            rename::rename_all(back)
+                        } else {
+                            transfer::move_pairs(back, control)
+                        }
+                    },
                     cx,
                 );
             }

@@ -320,6 +320,8 @@ impl Browser {
             && let Some(path) = self.tab().selected.first()
         {
             self.begin_name(NameAction::Rename(path.clone()), w, cx);
+        } else {
+            self.begin_batch(w, cx);
         }
     }
     pub(super) fn begin_name(

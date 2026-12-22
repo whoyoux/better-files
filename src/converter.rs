@@ -250,7 +250,7 @@ fn green(c: Colors) -> Rgba {
     }
 }
 
-fn red(c: Colors) -> Rgba {
+pub(super) fn red(c: Colors) -> Rgba {
     if c.bg.r > 0.5 {
         rgb(0xc0392b)
     } else {
@@ -268,7 +268,12 @@ pub(super) fn bar(fraction: f32, color: Rgba, c: Colors) -> Div {
     )
 }
 
-fn button(label: &'static str, primary: bool, enabled: bool, c: Colors) -> Stateful<Div> {
+pub(super) fn button(
+    label: &'static str,
+    primary: bool,
+    enabled: bool,
+    c: Colors,
+) -> Stateful<Div> {
     line()
         .id(label)
         .h(px(32.))
@@ -294,7 +299,7 @@ fn button(label: &'static str, primary: bool, enabled: bool, c: Colors) -> State
         .child(label)
 }
 
-fn setting(label: &'static str, control: impl IntoElement, c: Colors) -> Div {
+pub(super) fn setting(label: &'static str, control: impl IntoElement, c: Colors) -> Div {
     line()
         .h(px(32.))
         .mt_2()
