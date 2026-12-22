@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify native builds and sign the two update indexes on the release runner."""
+"""Verify native builds and sign the update index on the release runner."""
 import argparse
 import hashlib
 import json
@@ -91,7 +91,6 @@ def assemble():
     secret = os.environ.pop("BF_UPDATE_SIGNING_KEY", "")
     require(secret, "Missing update signing key")
     mac, package = verify_feed(DIST, "osx-arm64")
-    win = verify_windows(DIST)
     archive = DIST / f"Better-Files-{VERSION}-arm64.zip"
     with tempfile.TemporaryDirectory() as temp:
         run("ditto", "-x", "-k", archive, temp)
@@ -102,9 +101,8 @@ def assemble():
     with tempfile.NamedTemporaryFile() as key:
         key.write(secret.encode())
         key.flush()
-        for index in (mac, win):
-            sign(index, key.name)
-    print("Verified both installers and signed both update indexes")
+        sign(mac, key.name)
+    print("Verified the package and signed its update index")
 
 
 if __name__ == "__main__":

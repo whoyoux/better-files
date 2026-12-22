@@ -2,7 +2,7 @@
 
 # Better Files
 
-A native file browser for Apple Silicon Macs and Windows x64, built with Rust and GPUI. Clarity uses gold folders, separated rows, visible extensions and full-width selection.
+A native file browser for Apple Silicon Macs, built with Rust and GPUI. Clarity uses gold folders, separated rows, visible extensions and full-width selection.
 
 [Download Better Files](https://github.com/whoyoux/better-files/releases/latest) · [Keyboard shortcuts](#keyboard-shortcuts) · [Roadmap](PLAN.md) · [Release guide](docs/releases.md)
 
@@ -36,6 +36,8 @@ Right-click an item to open it, choose an application, open it in your editor or
 - Open folders refresh by themselves when another app changes them. Refresh manually if a network drive does not report changes.
 
 ## Run from source
+
+The Windows code is still here, but it is no longer tested or released. 1.3.0 was the last version with a Windows installer.
 
 Install stable Rust with Xcode on macOS or the MSVC C++ build tools and Windows SDK on Windows. Run from the repository root.
 
@@ -107,6 +109,6 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-See the [initial scan measurements](docs/performance.md). The [production workflow](docs/releases.md) creates the version tag and publishes the verified downloads on GitHub Releases. Windows installers are unsigned.
+See the [initial scan measurements](docs/performance.md). The [production workflow](docs/releases.md) creates the version tag and publishes the verified downloads on GitHub Releases.
 
 [MIT](LICENSE) · [Lucide notices](assets/LICENSE-LUCIDE) · [ffmpeg licenses](assets/LICENSE-FFMPEG.txt) · Application and package ID `dev.whxx.betterfiles`

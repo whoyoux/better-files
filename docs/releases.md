@@ -6,15 +6,15 @@ GitHub Actions builds, tests, signs, notarizes, tags and publishes a production 
 
 1. Set the same new stable version in Cargo.toml and Cargo.lock. Optionally add release notes in `docs/releases/VERSION.md`. Push the reviewed commit to `main`.
 2. Select **Run workflow** in [Native checks and releases](https://github.com/whoyoux/better-files/actions/workflows/check.yml) on `main`. Enter the version without the leading `v`, for example `1.0.0`. This is a public release.
-3. After the native checks and signing succeed, the workflow creates the lightweight tag on the exact built commit. It verifies all eight draft assets against their SHA-256 digests before marking the release as latest. It never moves an existing tag. If an upload fails, inspect the draft before retrying.
+3. After the native checks and signing succeed, the workflow creates the lightweight tag on the exact built commit. It verifies all four draft assets against their SHA-256 digests before marking the release as latest. It never moves an existing tag. If an upload fails, inspect the draft before retrying.
 
 A push of a matching lightweight version tag also starts a production release. Choose one trigger per version. Regular pushes to main and pull requests run checks without publishing.
 
 | Stage | What runs |
 | --- | --- |
-| Native checks | Windows x64 and Apple Silicon run formatting, compilation, tests and Clippy. Windows embeds the taskbar icon, verifies it loads and builds the unsigned installer. |
+| Native checks | An Apple Silicon runner runs formatting, compilation, tests and Clippy. |
 | Signing | A fresh macOS runner checks the source commit, imports the Developer ID certificate into a temporary Keychain, signs the app, submits it to Apple's notary service through Velopack and checks the stapled ticket and Gatekeeper assessment. |
-| Update verification | The runner compares the installers with their update packages, checks each package identity, version, size and digest, then signs and verifies both channel indexes. |
+| Update verification | The runner compares the app with its update package, checks the package identity, version, size and digest, then signs and verifies the update index. |
 | Publication | A separate job with repository write access tags the verified commit when needed and publishes the verified assets. It receives no signing secrets. |
 
 ## Signing credentials
@@ -43,7 +43,7 @@ python3 scripts/release.py
 
 The default build creates a Developer ID signed local preview with Hardened Runtime and no additional entitlements. It checks the bundle ID, version, signature and updater after extracting the ZIP. Set `SIGN_IDENTITY` to an exact Developer ID Application identity if multiple certificates are present. Only the release mode requires notarization. Never distribute a preview as a notarized build.
 
-CI runs checks on both platforms and packages the unsigned Windows x64 installer on pushes to main and version tags. To check a downloaded Windows artifact together with the local Mac build, run `python3 scripts/release.py --windows path/to/windows-x64`.
+Windows is no longer built or released by CI. `scripts/windows.ps1` and the Windows part of `scripts/ffmpeg.sh` stay for anyone who wants to build it. To check a downloaded Windows artifact together with the local Mac build, run `python3 scripts/release.py --windows path/to/windows-x64`.
 
 ## The included ffmpeg
 

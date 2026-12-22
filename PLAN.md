@@ -147,7 +147,7 @@ On PRs run formatting, compilation, linting and a small set of behavior tests. A
 
 | Order | Work | Exit criterion |
 | --- | --- | --- |
-| 0 · Decisions | Better Files, Clarity, Apple Silicon and Windows x64, MIT | Confirmed |
+| 0 · Decisions | Better Files, Clarity, Apple Silicon, MIT. Since December 22, 2026 Windows is neither tested nor released, though its code stays. Linux is optional | Confirmed |
 | 1 · Platform proof | Create the approved public repo, Cargo workspace, GPUI window, theme switching and both native builds. Verify signing on Mac and package two tiny versions | Signed and notarized Mac build plus unsigned Windows installer, update rehearsal on both |
 | 2 · Read-only explorer | Directory enumeration, virtual rows, breadcrumbs, tree, favorites, hidden files, tabs, filter, sort, keyboard and native open | Browse a real project on Mac and Windows and record large-folder baselines |
 | 3 · Safe editing | Create, rename, clipboard, transfers, Trash, conflict handling and progress | Disposable operation scenarios pass on both systems, including cancellation |

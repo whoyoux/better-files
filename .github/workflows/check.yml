@@ -20,11 +20,7 @@ concurrency:
 
 jobs:
   native:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, windows-2025]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,22 +45,11 @@ jobs:
         with:
           path: target/ffmpeg
           key: ffmpeg-${{ runner.os }}-${{ hashFiles('scripts/ffmpeg.sh') }}
-      - name: Build ffmpeg for macOS
-        if: runner.os == 'macOS' && steps.ffmpeg.outputs.cache-hit != 'true'
+      - name: Build ffmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: |
           brew install autoconf automake libtool meson pkgconf
           bash scripts/ffmpeg.sh
-      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
-        if: runner.os == 'Windows' && steps.ffmpeg.outputs.cache-hit != 'true'
-        with:
-          msystem: UCRT64
-          install: >-
-            autoconf automake libtool make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-meson
-            mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
-      - name: Build ffmpeg for Windows
-        if: runner.os == 'Windows' && steps.ffmpeg.outputs.cache-hit != 'true'
-        shell: msys2 {0}
-        run: bash scripts/ffmpeg.sh
       # Saved at once, so a failure further down does not repeat the long build.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         if: steps.ffmpeg.outputs.cache-hit != 'true'
@@ -75,26 +60,8 @@ jobs:
       - run: cargo build --locked
       - run: cargo test --locked
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Package unsigned Windows installer
-        if: runner.os == 'Windows' && github.event_name != 'pull_request'
-        shell: pwsh
-        run: |
-          cargo build --release --locked
-          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-          dotnet tool install vpk --version 1.2.161 --tool-path "$env:RUNNER_TEMP/vpk"
-          $env:PATH = "$env:RUNNER_TEMP/vpk;$env:PATH"
-          ./scripts/windows.ps1
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'Windows' && github.event_name != 'pull_request'
-        with:
-          name: windows-x64
-          if-no-files-found: error
-          path: |
-            dist/*Setup.exe
-            dist/*-full.nupkg
-            dist/releases.win-x64.json
       - name: Compile Apple Silicon binary without signing credentials
-        if: runner.os == 'macOS' && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch')
+        if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch')
         run: |
           cargo build --release --locked
           bash scripts/icon.sh
@@ -102,7 +69,7 @@ jobs:
           cp target/release/better-files target/BetterFiles.icns mac-input/
           cp -R target/ffmpeg mac-input/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'macOS' && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch')
+        if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch')
         with:
           name: mac-input
           path: mac-input/
@@ -135,10 +102,6 @@ jobs:
         with:
           name: mac-input
           path: mac-input
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: windows-x64
-          path: dist
       - name: Prepare Velopack and OpenSSL
         run: |
           mkdir -p target/release
@@ -158,7 +121,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: bash scripts/sign-macos-ci.sh
-      - name: Verify native packages and sign both update indexes
+      - name: Verify the package and sign the update index
         env:
           BF_UPDATE_SIGNING_KEY: ${{ secrets.BF_UPDATE_SIGNING_KEY }}
         run: python3 scripts/release.py --assemble
@@ -168,7 +131,6 @@ jobs:
           if-no-files-found: error
           path: |
             dist/*.zip
-            dist/*Setup.exe
             dist/*.nupkg
             dist/*.json
             dist/*.sig
@@ -188,7 +150,7 @@ jobs:
         with:
           name: verified-release
           path: dist
-      - name: Publish all eight assets together
+      - name: Publish all four assets together
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -197,7 +159,7 @@ jobs:
           set -euo pipefail
           tag="$RELEASE_TAG"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$(find dist -type f | wc -l)" -eq 8
+          test "$(find dist -type f | wc -l)" -eq 4
           latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
           if [[ "$(printf '%s\n' "$latest" "$tag" | sort -V | head -1)" != "$latest" || "$latest" == "$tag" ]]; then
             echo "::error::$tag must be newer than $latest"
@@ -214,11 +176,11 @@ jobs:
           if [[ -f "$notes" ]]; then
             args=(--notes-file "$notes")
           else
-            args=(--generate-notes --notes "Download the notarized ZIP for Apple Silicon or the unsigned Setup.exe for Windows x64. The remaining files are for automatic updates.")
+            args=(--generate-notes --notes "Download the notarized ZIP for Apple Silicon. The remaining files are for automatic updates.")
           fi
           gh release create "$tag" --verify-tag --draft --title "Better Files ${tag#v}" "${args[@]}" dist/*
           gh release view "$tag" --json assets --jq '.assets[] | [.digest, .name] | @tsv' > hashes
-          test "$(wc -l < hashes)" -eq 8
+          test "$(wc -l < hashes)" -eq 4
           for file in dist/*; do
             grep -Fxq "sha256:$(sha256sum "$file" | cut -d' ' -f1)"$'\t'"${file##*/}" hashes
           done
