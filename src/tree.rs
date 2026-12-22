@@ -1,14 +1,19 @@
 //! Folders expanded in the sidebar.
 use super::*;
 use gpui_kit::{
-    component::{Icon, IconName as I},
+    assets::IconName as L,
+    component::{
+        Icon, IconName as I,
+        menu::{ContextMenuExt, PopupMenu, PopupMenuItem},
+    },
     prelude::FluentBuilder,
 };
+use places::FavoriteLabel;
 use std::{
     collections::{BTreeSet, HashMap},
     path::Path,
 };
-use view::{Colors, line};
+use view::{Colors, glyph, line};
 
 /// The sidebar is not a virtual list, so a huge folder shows only its start.
 const SHOWN: usize = 200;
@@ -50,6 +55,13 @@ impl Tree {
     }
 }
 
+/// What a sidebar row stands for, which decides its menu.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Place {
+    Folder,
+    Favorite,
+}
+
 impl Browser {
     fn toggle_branch(&mut self, path: &Path, cx: &mut Context<Self>) {
         if self.tree.expanded.remove(path) {
@@ -82,14 +94,58 @@ impl Browser {
         .detach();
     }
 
+    fn place_menu(
+        &self,
+        path: &Path,
+        place: Place,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + use<> {
+        type Act = fn(&mut Browser, &Path, &mut Window, &mut Context<Browser>);
+        let weak = cx.weak_entity();
+        let path = path.to_owned();
+        let known = self.favorites.contains(&path);
+        move |menu, _, _| {
+            let item = |label: &'static str, icon: L, act: Act| {
+                let (weak, path) = (weak.clone(), path.clone());
+                PopupMenuItem::new(label)
+                    .icon(glyph(icon, c))
+                    .on_click(move |_, w, cx| {
+                        let _ = weak.update(cx, |this, cx| act(this, &path, w, cx));
+                    })
+            };
+            let menu = menu.item(item(
+                tr!("Open in New Tab"),
+                L::SquarePlus,
+                |this, path, w, cx| this.open_tab(path.to_owned(), w, cx),
+            ));
+            if place == Place::Favorite {
+                menu.item(item(
+                    tr!("Remove from Favorites"),
+                    L::StarOff,
+                    |this, path, _, cx| this.remove_favorite(path, cx),
+                ))
+            } else if !known {
+                menu.item(item(
+                    tr!("Add to Favorites"),
+                    L::Star,
+                    |this, path, _, cx| this.add_favorites([path.to_owned()], cx),
+                ))
+            } else {
+                menu
+            }
+        }
+    }
+
     /// One sidebar row followed by its expanded subfolders.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn branch(
         &self,
         rail: Stateful<Div>,
-        label: &str,
+        label: String,
         path: &Path,
         icon: I,
+        place: Place,
         depth: usize,
         serial: &mut usize,
         c: Colors,
@@ -102,6 +158,7 @@ impl Browser {
         let empty = children.is_some_and(|list| !list.iter().any(|b| shown(&b)));
         let path = path.to_owned();
         let (toggle, target) = (path.clone(), path.clone());
+        let menu = self.place_menu(&path, place, c, cx);
         let row = line()
             .id(("location", *serial))
             .map(|s| self.drop_target(s, path.clone(), c, cx))
@@ -143,9 +200,22 @@ impl Browser {
                     .flex_shrink_0()
                     .text_color(c.ink),
             )
-            .child(div().min_w_0().truncate().child(lang::t(label).to_owned()))
+            .child(div().min_w_0().truncate().child(label.clone()))
             .on_click(cx.listener(move |this, _, w, cx| this.navigate(target.clone(), w, cx)));
-        let mut rail = rail.child(row);
+        let row = if place == Place::Favorite {
+            let onto = path.clone();
+            row.on_drag(path.clone(), move |_, _, _, cx| {
+                cx.new(|_| FavoriteLabel(label.clone()))
+            })
+            .drag_over::<PathBuf>(move |s, _, _, _| s.bg(c.pick))
+            .on_drop(cx.listener(move |this, path: &PathBuf, _, cx| {
+                cx.stop_propagation();
+                this.move_favorite(path, &onto, cx);
+            }))
+        } else {
+            row
+        };
+        let mut rail = rail.child(row.context_menu(menu));
         let Some(children) = children else {
             return rail;
         };
@@ -153,9 +223,10 @@ impl Browser {
         for child in children.iter().filter(shown).take(SHOWN) {
             rail = self.branch(
                 rail,
-                &child.name,
+                child.name.clone(),
                 &child.path,
                 I::Folder,
+                Place::Folder,
                 depth + 1,
                 serial,
                 c,

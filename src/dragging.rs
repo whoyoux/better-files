@@ -13,6 +13,10 @@ pub(super) struct Drag {
     /// Empty for files arriving from another app.
     paths: BTreeSet<PathBuf>,
     over: Option<PathBuf>,
+    /// Some of the items can become favorites.
+    pub(super) folders: bool,
+    /// The pointer is where a drop adds favorites.
+    pub(super) favorite: bool,
 }
 
 fn copying(w: &Window) -> bool {
@@ -42,15 +46,24 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         match &mut self.drag {
-            Some(drag) if !drag.paths.is_empty() => drag.over = None,
+            Some(drag) if !drag.paths.is_empty() => {
+                drag.over = None;
+                drag.favorite = false;
+            }
             _ => {
                 let files = e.drag(cx).0.get();
+                let folders = files.is_some_and(|files| {
+                    let mut entries = files.entries().iter();
+                    entries.any(|(path, folder)| *folder && !self.favorites.contains(path))
+                });
                 self.drag = Some(Drag {
                     paths: files
                         .into_iter()
                         .flat_map(|f| f.entries().iter().map(|(path, _)| path.clone()))
                         .collect(),
                     over: None,
+                    folders,
+                    favorite: false,
                 });
             }
         }
@@ -66,6 +79,8 @@ impl Browser {
         self.drag = Some(Drag {
             paths: BTreeSet::new(),
             over: None,
+            folders: true,
+            favorite: false,
         });
         cx.notify();
     }
@@ -155,13 +170,17 @@ impl Render for DragPreview {
         const WIDTH: f32 = 250.;
         const HEIGHT: f32 = 54.;
         let c = Colors::new(Theme::global(cx).is_dark());
-        let (landing, busy) = self
+        let (landing, busy, favorite) = self
             .browser
-            .read_with(cx, |b, _| (b.landing.clone(), b.busy))
+            .read_with(cx, |b, _| {
+                let favorite = b.drag.as_ref().is_some_and(|drag| drag.favorite);
+                (b.landing.clone(), b.busy, favorite)
+            })
             .unwrap_or_default();
         let hint = match &landing {
             Some(path) if copying(w) => tr!("Copy to {}", folder_name(path)),
             Some(path) => tr!("Move to {}", folder_name(path)),
+            None if favorite => tr!("Add to Favorites").into(),
             None if busy => tr!("Wait for the current operation").into(),
             None => tr!("Drop on a folder").into(),
         };

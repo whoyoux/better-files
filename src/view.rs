@@ -14,6 +14,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
 };
 use lang::Noun;
+use tree::Place;
 use widths::{SIDEBAR, Widths};
 
 #[derive(Clone, Copy)]
@@ -87,7 +88,7 @@ pub(super) fn scrollbar<H: ScrollbarHandle + Clone>(
 }
 
 /// An icon in a context menu.
-fn glyph(icon: L, c: Colors) -> Icon {
+pub(super) fn glyph(icon: L, c: Colors) -> Icon {
     Icon::new(icon).size(px(15.)).mr(px(5.)).text_color(c.ink)
 }
 
@@ -268,6 +269,7 @@ impl Browser {
         let single = !selected || tab.selected.len() == 1;
         let focus = self.focus.clone();
         let directory = entry.directory;
+        let favorite = self.favorites.contains(&path);
         let archive = single && !directory && entry.kind == "ZIP";
         let searching = tab.search.is_some();
         let browser = cx.weak_entity();
@@ -319,6 +321,13 @@ impl Browser {
                                 tr!("Open in New Tab"),
                                 glyph(L::SquarePlus, c),
                                 Box::new(OpenTab),
+                            )
+                        })
+                        .when(directory && !favorite, |m| {
+                            m.menu_with_icon(
+                                tr!("Add to Favorites"),
+                                glyph(L::Star, c),
+                                Box::new(AddFavorite),
                             )
                         })
                         .when(searching, |m| {
@@ -565,23 +574,52 @@ impl Browser {
             })
             .child(title(tr!("FAVORITES")));
         let mut serial = 0;
-        for (i, (label, path)) in self.favorites.iter().chain(&self.locations).enumerate() {
-            if i == self.favorites.len() {
-                rail = rail
-                    .child(div().mt_4().border_t_1().border_color(c.line))
-                    .child(title(tr!("LOCATIONS")));
-            }
-            let icon = match label.as_str() {
-                "Home" => I::User,
-                "Desktop" => I::LayoutDashboard,
-                "Downloads" => I::ArrowDown,
-                "Documents" => I::FileText,
-                "Applications" => I::Frame,
-                "Macintosh HD" => I::HardDrive,
-                "Volumes" => I::Network,
+        for path in &self.favorites {
+            let known = self.standard.iter().find(|(_, known)| known == path);
+            let icon = match known.map(|(name, _)| *name) {
+                Some("Home") => I::User,
+                Some("Desktop") => I::LayoutDashboard,
+                Some("Downloads") => I::ArrowDown,
+                Some("Documents") => I::FileText,
                 _ => I::Folder,
             };
-            rail = self.branch(rail, label, path, icon, 0, &mut serial, c, cx);
+            let label = self.place_name(path);
+            rail = self.branch(
+                rail,
+                label,
+                path,
+                icon,
+                Place::Favorite,
+                0,
+                &mut serial,
+                c,
+                cx,
+            );
+        }
+        if self.drag.as_ref().is_some_and(|drag| drag.folders) {
+            rail = rail.child(self.favorite_zone(c, cx));
+        }
+        rail = rail
+            .child(div().mt_4().border_t_1().border_color(c.line))
+            .child(title(tr!("LOCATIONS")));
+        for (label, path, icon) in [
+            (tr!("Applications"), "/Applications", I::Frame),
+            (tr!("Volumes"), "/Volumes", I::Network),
+            ("Macintosh HD", "/", I::HardDrive),
+        ] {
+            let path = std::path::Path::new(path);
+            let label = label.to_owned();
+            rail = self.branch(
+                rail,
+                label,
+                path,
+                icon,
+                Place::Folder,
+                0,
+                &mut serial,
+                c,
+                cx,
+            );
         }
         div()
             .relative()
@@ -1163,6 +1201,10 @@ impl Render for Browser {
                 if let Some(path) = this.tab().selected.first() {
                     this.open_tab(path.clone(), w, cx);
                 }
+            }))
+            .on_action(cx.listener(|this, _: &AddFavorite, _, cx| {
+                let folder = this.tab().selected.first().cloned();
+                this.add_favorites(folder, cx);
             }))
             .on_action(cx.listener(|this, _: &Reveal, _, cx| {
                 if let Some(path) = this.tab().selected.first() {

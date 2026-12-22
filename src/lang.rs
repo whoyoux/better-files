@@ -114,6 +114,8 @@ const TEXTS: &[(&str, &str)] = &[
     // Places
     ("FAVORITES", "ULUBIONE"),
     ("LOCATIONS", "LOKALIZACJE"),
+    ("Add to Favorites", "Dodaj do ulubionych"),
+    ("Remove from Favorites", "Usuń z ulubionych"),
     ("Home", "Katalog domowy"),
     ("Desktop", "Biurko"),
     ("Downloads", "Pobrane"),

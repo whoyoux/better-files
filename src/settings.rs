@@ -20,6 +20,7 @@ actions!(
         ConvertItems,
         ExtractItem,
         PasteInto,
+        AddFavorite,
         TrashItems,
         CopyItems,
         PasteItems,
@@ -152,6 +153,11 @@ pub fn session() -> Session {
         tabs,
         active,
     }
+}
+
+/// None until the user changes them.
+pub fn favorites() -> Option<Vec<PathBuf>> {
+    serde_json::from_value(load("favorites.json")).ok()
 }
 
 pub fn save(name: &'static str, value: serde_json::Value, cx: &App) {

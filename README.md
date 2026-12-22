@@ -17,7 +17,7 @@ View full size in [Clarity Light](docs/better-files-light.png) or [Clarity Dark]
 
 Browse local folders, search below them by name, preview images, code, text and PDF pages with Space, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Show two tabs side by side and drag files between them. Pictures, videos and PDFs show small thumbnails, or switch to a grid to see them larger. Scrollbars stay visible whenever a list is longer than the window. Filesystem scans run in the background. The virtual list renders the visible rows. Drag a column edge or the sidebar edge to resize it. Open tabs, widths, appearance and hidden-file visibility persist across launches.
 
-Click the arrow next to a sidebar location to browse its subfolders there. Drop files on any of them.
+Click the arrow next to a sidebar location to browse its subfolders there. Drop files on any of them. To keep a folder among the favorites, drag it to **Add to Favorites** below them, or use its context menu. Drag favorites to reorder them.
 
 Right-click an item to open it, choose an application, open it in your editor or terminal, see its properties, reveal it in Finder, copy, cut, rename or move it to the system Trash. Right-click empty space to create a folder or file, paste, or refresh. Command-click toggles items. Shift-click or Shift+Arrow selects a range.
 

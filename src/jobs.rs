@@ -169,12 +169,13 @@ impl Browser {
             done.iter()
                 .flat_map(|(from, to)| [from.as_path(), to.as_path()]),
         ));
+        if job.kind == Kind::Move {
+            self.follow_moves(&done, cx);
+        }
         for i in 0..self.tabs.len() {
             let tab = &mut self.tabs[i].tab;
             let moved = match job.kind {
-                Kind::Move => done
-                    .iter()
-                    .find_map(|(from, to)| Some(to.join(tab.path.strip_prefix(from).ok()?))),
+                Kind::Move => places::moved(&tab.path, &done),
                 // Deleting an ancestor returns its open tabs to the surviving parent.
                 Kind::Trash => done
                     .iter()
@@ -183,8 +184,7 @@ impl Browser {
                 _ => None,
             };
             if let Some(path) = moved {
-                // Joining an empty remainder would leave a trailing separator.
-                tab.path = path.components().collect();
+                tab.path = path;
                 tab.entries.clear();
                 tab.visible.clear();
                 tab.select([]);

@@ -15,6 +15,7 @@ mod jobs;
 mod marquee;
 mod panes;
 mod picture;
+mod places;
 mod preview;
 mod properties;
 mod rename;
@@ -115,8 +116,9 @@ struct Browser {
     undo_offer: Option<String>,
     busy: bool,
     converter: converter::Converter,
-    favorites: Vec<(String, PathBuf)>,
-    locations: Vec<(String, PathBuf)>,
+    /// Folders with translated names.
+    standard: Vec<(&'static str, PathBuf)>,
+    favorites: Vec<PathBuf>,
     update: Option<update::Ready>,
     /// Percentage of an update being downloaded.
     updating: Arc<std::sync::atomic::AtomicU32>,
@@ -128,24 +130,9 @@ impl Browser {
         let mut paths = session.tabs;
         let path = paths.remove(0);
         let home = std::env::home_dir().unwrap_or_else(|| path.clone());
-        let mut favorites = vec![("Home".into(), home.clone())];
-        if let Some(dirs) = directories::UserDirs::new() {
-            for (name, dir) in [
-                ("Desktop", dirs.desktop_dir()),
-                ("Downloads", dirs.download_dir()),
-                ("Documents", dirs.document_dir()),
-                ("Pictures", dirs.picture_dir()),
-            ] {
-                if let Some(dir) = dir {
-                    favorites.push((name.into(), dir.to_owned()));
-                }
-            }
-        }
-        let locations = vec![
-            ("Applications".into(), "/Applications".into()),
-            ("Volumes".into(), "/Volumes".into()),
-            ("Macintosh HD".into(), "/".into()),
-        ];
+        let standard = places::standard(&home);
+        let favorites = settings::favorites()
+            .unwrap_or_else(|| standard.iter().map(|(_, path)| path.clone()).collect());
         let address = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Go to folder")));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Filter files")));
         let name = cx.new(|cx| InputState::new(window, cx));
@@ -250,8 +237,8 @@ impl Browser {
             undo_offer: None,
             busy: false,
             converter: Default::default(),
+            standard,
             favorites,
-            locations,
             update: None,
             updating: Arc::new(update::IDLE.into()),
             restarting: false,

@@ -28,6 +28,8 @@ icon_assets!(
         RefreshCw,
         Scissors,
         SquarePlus,
+        Star,
+        StarOff,
         TextSearch,
         Trash
     ]
