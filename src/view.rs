@@ -898,7 +898,15 @@ impl Render for Browser {
                         "up" => this.step(true, event.keystroke.modifiers.shift, cx),
                         "enter" => this.open(w, cx),
                         "backspace" => this.up(w, cx),
-                        _ => {}
+                        _ => {
+                            let m = event.keystroke.modifiers;
+                            if let Some(text) = &event.keystroke.key_char
+                                && !m.platform
+                                && (!m.control || m.alt)
+                            {
+                                this.type_to_select(text, cx);
+                            }
+                        }
                     }
                 }
             }))

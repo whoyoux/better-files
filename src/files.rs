@@ -219,6 +219,26 @@ impl Tab {
             .iter()
             .position(|&i| self.entries[i].path == *selected)
     }
+    /// Next row whose name starts with the typed text. Repeating one letter cycles.
+    pub fn find(&self, typed: &str) -> Option<usize> {
+        let typed = typed.to_lowercase();
+        let count = self.visible.len();
+        let current = self.cursor();
+        let search = |text: &str, from: usize| {
+            (0..count)
+                .map(|step| (from + step) % count)
+                .find(|&row| self.row(row).key.starts_with(text))
+        };
+        let first = typed.chars().next()?;
+        let next = current.map_or(0, |row| row + 1);
+        if typed.chars().all(|letter| letter == first) {
+            let whole = (typed.chars().count() > 1)
+                .then(|| search(&typed, current.unwrap_or(0)))
+                .flatten();
+            return whole.or_else(|| search(first.encode_utf8(&mut [0; 4]), next));
+        }
+        search(&typed, current.unwrap_or(0))
+    }
     pub fn row(&self, index: usize) -> &Entry {
         &self.entries[self.visible[index]]
     }

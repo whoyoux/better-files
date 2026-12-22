@@ -41,7 +41,7 @@ With no arguments Better Files starts in your home directory. Supply multiple fo
 
 ## Keyboard shortcuts
 
-Use arrows to select, Enter or double-click to open, Backspace to go up and Escape to leave the address field or clear the filter. Click a heading to sort, then click again to reverse the order. Folders stay first.
+Type the start of a name to jump to it. Use arrows to select, Enter or double-click to open, Backspace to go up and Escape to leave the address field or clear the filter. Click a heading to sort, then click again to reverse the order. Folders stay first.
 
 | Action | macOS | Windows | Config key |
 | --- | --- | --- | --- |

@@ -69,6 +69,7 @@ struct Browser {
     address: Entity<InputState>,
     filter: Entity<InputState>,
     editing: bool,
+    typed: (String, std::time::Instant),
     name: Entity<InputState>,
     naming: Option<NameAction>,
     message: Option<String>,
@@ -193,6 +194,7 @@ impl Browser {
             address,
             filter,
             editing: false,
+            typed: (String::new(), std::time::Instant::now()),
             name,
             naming: None,
             message: None,
@@ -569,6 +571,26 @@ impl Browser {
             input.select_all(window, cx);
         });
         cx.notify();
+    }
+    fn type_to_select(&mut self, text: &str, cx: &mut Context<Self>) {
+        let now = std::time::Instant::now();
+        if now.duration_since(self.typed.1) > std::time::Duration::from_secs(1) {
+            self.typed.0.clear();
+        }
+        // A leading space or control character never starts a search.
+        if text.chars().any(char::is_control) || (self.typed.0.is_empty() && text.trim().is_empty())
+        {
+            return;
+        }
+        self.typed.0.push_str(text);
+        self.typed.1 = now;
+        if let Some(row) = self.tab().find(&self.typed.0) {
+            self.current().pick(row, false, false);
+            self.tabs[self.active]
+                .scroll
+                .scroll_to_item(row, ScrollStrategy::Nearest);
+            cx.notify();
+        }
     }
     fn step(&mut self, up: bool, extend: bool, cx: &mut Context<Self>) {
         let t = self.tab();
