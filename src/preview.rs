@@ -273,8 +273,12 @@ impl Browser {
         cx.notify();
     }
 
+    fn pages(&self) -> Option<(usize, usize)> {
+        self.preview.as_ref().and_then(|open| open.pages)
+    }
+
     fn turn_page(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
-        let Some((page, count)) = self.preview.as_ref().and_then(|open| open.pages) else {
+        let Some((page, count)) = self.pages() else {
             return;
         };
         let next = if back {
@@ -292,15 +296,15 @@ impl Browser {
             "escape" | "space" => self.close_preview(w, cx),
             // Otherwise the keys belong to the text.
             _ if !self.focus.is_focused(w) => {}
-            "up" | "down" => {
+            "left" | "pageup" if self.pages().is_some() => self.turn_page(true, w, cx),
+            "right" | "pagedown" if self.pages().is_some() => self.turn_page(false, w, cx),
+            "up" | "down" | "left" | "right" => {
                 let before = self.tab().cursor();
-                self.step(key == "up", false, cx);
+                self.step(key, false, cx);
                 if self.tab().cursor() != before {
                     self.show_preview(0, w, cx);
                 }
             }
-            "left" | "pageup" => self.turn_page(true, w, cx),
-            "right" | "pagedown" => self.turn_page(false, w, cx),
             "enter" => {
                 self.close_preview(w, cx);
                 self.open(w, cx);

@@ -25,7 +25,8 @@ struct Thumb {
 
 #[derive(Default)]
 pub(super) struct Thumbs {
-    side: u32,
+    /// Largest side of a picture in device pixels.
+    pub(super) side: u32,
     known: HashMap<PathBuf, Thumb>,
     wanted: Vec<(PathBuf, Version)>,
     running: usize,
@@ -39,7 +40,7 @@ fn weight(image: &RenderImage) -> usize {
 }
 
 impl Thumbs {
-    /// Side in device pixels. A new size starts over.
+    /// A new size starts over.
     pub(super) fn resize(&mut self, side: u32) {
         if self.side != side {
             self.side = side;

@@ -15,7 +15,7 @@ View full size in [Clarity Light](docs/better-files-0.2.0-light.png) or [Clarity
 
 ## Working with files
 
-Browse local folders, search below them by name, preview images, code, text and PDF pages with Space, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Scrollbars stay visible whenever a list is longer than the window. Filesystem scans run in the background. The virtual list renders the visible rows. Drag a column edge or the sidebar edge to resize it. Open tabs, widths, appearance and hidden-file visibility persist across launches.
+Browse local folders, search below them by name, preview images, code, text and PDF pages with Space, open files in their default apps, filter the current directory and copy the selected path. Tabs keep independent histories, filters, sorting and scroll positions. Pictures, videos and PDFs show small thumbnails, or switch to a grid to see them larger. Scrollbars stay visible whenever a list is longer than the window. Filesystem scans run in the background. The virtual list renders the visible rows. Drag a column edge or the sidebar edge to resize it. Open tabs, widths, appearance and hidden-file visibility persist across launches.
 
 Click the arrow next to a sidebar location to browse its subfolders there. Drop files on any of them.
 
@@ -44,7 +44,7 @@ With no arguments Better Files starts in your home directory. Supply multiple fo
 
 ## Keyboard shortcuts
 
-Type the start of a name to jump to it. Use arrows to select, Enter or double-click to open, Backspace to go up and Escape to leave the address field or clear the filter. Click a heading to sort, then click again to reverse the order. Folders stay first.
+Type the start of a name to jump to it. Use arrows, Home and End to select, Enter or double-click to open, Backspace to go up and Escape to leave the address field or clear the filter. Click a heading to sort, then click again to reverse the order. Folders stay first.
 
 | Action | macOS | Windows | Config key |
 | --- | --- | --- | --- |
@@ -57,6 +57,7 @@ Type the start of a name to jump to it. Use arrows to select, Enter or double-cl
 | Undo a move, rename, copy or new item | ⌘Z | Ctrl+Z | `files.undo` |
 | Open in terminal | ⌘⌥T | Ctrl+Alt+T | `files.terminal` |
 | Open in editor | ⌘E | Ctrl+E | `files.editor` |
+| List or grid | ⌘⇧G | Ctrl+Shift+G | `grid` |
 | Preview | Space | Space | `files.preview` |
 | Properties | ⌘I | Alt+Enter | `files.properties` |
 | Edit path | ⌘L | Ctrl+L | `address` |

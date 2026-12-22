@@ -68,6 +68,9 @@ struct Browser {
     previous: Option<usize>,
     serial: u64,
     hidden: bool,
+    /// Pictures in a grid instead of rows with details.
+    grid: bool,
+    cells: marquee::Cells,
     focus: FocusHandle,
     marquee: Option<marquee::Marquee>,
     drag: Option<dragging::Drag>,
@@ -183,7 +186,7 @@ impl Browser {
                 }
                 InputEvent::PressEnter { .. } => {
                     this.focus.focus(window, cx);
-                    this.step(false, false, cx);
+                    this.step("down", false, cx);
                 }
                 _ => {}
             },
@@ -208,6 +211,8 @@ impl Browser {
             previous: None,
             serial: 0,
             hidden: saved.hidden,
+            grid: saved.grid,
+            cells: marquee::Cells::new(false, 0.),
             focus,
             marquee: None,
             drag: None,
@@ -436,7 +441,7 @@ impl Browser {
     fn save_appearance(&self, dark: bool, cx: &App) {
         settings::save(
             "appearance.json",
-            serde_json::json!({"hidden": self.hidden, "dark": dark, "widths": self.widths}),
+            serde_json::json!({"hidden": self.hidden, "grid": self.grid, "dark": dark, "widths": self.widths}),
             cx,
         );
     }
@@ -495,6 +500,7 @@ impl Browser {
         cx.spawn(async move |weak, cx| {
             while let Ok((done, result)) = rx.recv().await {
                 let _ = weak.update(cx, |this, cx| {
+                    let columns = this.cells.columns;
                     let Some(page) = this.tabs.iter_mut().find(|p| p.tab.generation == serial)
                     else {
                         return;
@@ -518,7 +524,8 @@ impl Browser {
                     }
                     tab.rebuild(this.hidden);
                     if !quiet && let Some(row) = tab.cursor() {
-                        page.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                        page.scroll
+                            .scroll_to_item(row / columns, ScrollStrategy::Nearest);
                     }
                     cx.notify();
                 });
@@ -646,26 +653,42 @@ impl Browser {
         self.typed.1 = now;
         if let Some(row) = self.tab().find(&self.typed.0) {
             self.current().pick(row, false, false);
-            self.tabs[self.active]
-                .scroll
-                .scroll_to_item(row, ScrollStrategy::Nearest);
+            self.reveal(row);
             cx.notify();
         }
     }
-    fn step(&mut self, up: bool, extend: bool, cx: &mut Context<Self>) {
+    fn reveal(&self, item: usize) {
+        self.tabs[self.active]
+            .scroll
+            .scroll_to_item(item / self.cells.columns, ScrollStrategy::Nearest);
+    }
+    fn step(&mut self, key: &str, extend: bool, cx: &mut Context<Self>) {
+        let columns = self.cells.columns;
+        if columns == 1 && matches!(key, "left" | "right") {
+            return;
+        }
         let t = self.tab();
         if t.visible.is_empty() {
             return;
         }
         let row = match t.cursor() {
+            _ if key == "home" => 0,
+            _ if key == "end" => t.visible.len() - 1,
             None => 0,
-            Some(i) if up => i.saturating_sub(1),
-            Some(i) => (i + 1).min(t.visible.len() - 1),
+            Some(i) => {
+                let last = t.visible.len() - 1;
+                match key {
+                    "left" => i.saturating_sub(1),
+                    "right" => (i + 1).min(last),
+                    "up" => i.checked_sub(columns).unwrap_or(i),
+                    // The last row can be shorter than the one above it.
+                    _ if i / columns < last / columns => (i + columns).min(last),
+                    _ => i,
+                }
+            }
         };
         self.current().pick(row, false, extend);
-        self.tabs[self.active]
-            .scroll
-            .scroll_to_item(row, ScrollStrategy::Nearest);
+        self.reveal(row);
         cx.notify();
     }
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -703,6 +726,16 @@ impl Browser {
         for i in 0..self.tabs.len() {
             self.search_page(i, true, cx);
         }
+        cx.notify();
+    }
+    fn toggle_grid(&mut self, cx: &mut Context<Self>) {
+        self.grid = !self.grid;
+        self.marquee = None;
+        self.save_appearance(Theme::global(cx).is_dark(), cx);
+        // The room for items stays the same, only its division changes.
+        let room = self.cells.width * self.cells.columns as f32;
+        self.cells = marquee::Cells::new(self.grid, room);
+        self.reveal(self.tab().cursor().unwrap_or(0));
         cx.notify();
     }
     fn copy(&self, cx: &mut Context<Self>) {

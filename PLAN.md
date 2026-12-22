@@ -159,14 +159,12 @@ On PRs run formatting, compilation, linting and a small set of behavior tests. A
 
 One commit per feature, in this order. None of them may slow down opening a folder.
 
-1. Preview with Space for images, text, code and PDF
-2. Thumbnails in the list, then a grid view
-3. Undo for deleted items, restoring them from the Trash or Recycle Bin
-4. Git status beside files, read in the background and only inside repositories
-5. Compress to ZIP and extract
-6. Search in file contents
-7. Split view with two independent panes
-8. Polish interface, once the wording settles
+1. Undo for deleted items, restoring them from the Trash or Recycle Bin
+2. Git status beside files, read in the background and only inside repositories
+3. Compress to ZIP and extract
+4. Search in file contents
+5. Split view with two independent panes
+6. Polish interface, once the wording settles
 
 Keep a single details view in v1. Keep density, default keyboard mappings and visibility of hidden items configurable so they do not block the first prototype.
 

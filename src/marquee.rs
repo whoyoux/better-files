@@ -3,22 +3,78 @@ use std::ops::Range;
 
 pub(super) const ROW_HEIGHT: f32 = 36.;
 
+/// How items are laid out. A list is a single column.
+#[derive(Clone, Copy)]
+pub(super) struct Cells {
+    pub(super) columns: usize,
+    pub(super) width: f32,
+    pub(super) height: f32,
+}
+
+impl Cells {
+    pub(super) fn new(grid: bool, room: f32) -> Self {
+        let (columns, height) = if grid {
+            (((room / 120.) as usize).max(1), 128.)
+        } else {
+            (1, ROW_HEIGHT)
+        };
+        Self {
+            columns,
+            width: room / columns as f32,
+            height,
+        }
+    }
+
+    /// Rows or columns touched between two positions.
+    fn span(a: Pixels, b: Pixels, size: f32, count: usize) -> Range<usize> {
+        let first = (a.min(b) / px(size)).floor() as usize;
+        let last = (a.max(b) / px(size)).ceil() as usize;
+        first.min(count)..last.min(count)
+    }
+}
+
 pub(super) struct Marquee {
     down: Point<Pixels>,
-    start_y: Pixels,
+    /// Counted from the first item, so scrolling does not move it.
+    start: Point<Pixels>,
     pointer: Point<Pixels>,
     extend: bool,
     pub(super) active: bool,
     pub(super) cancelled: bool,
     rows: Range<usize>,
+    columns: Range<usize>,
+    cells: Cells,
+    count: usize,
 }
 
 impl Marquee {
-    fn update_rows(&mut self, y: Pixels, top: Pixels, offset: Pixels, count: usize) {
-        let end_y = y - top - offset;
-        let first = (self.start_y.min(end_y) / px(ROW_HEIGHT)).floor() as usize;
-        let last = (self.start_y.max(end_y) / px(ROW_HEIGHT)).ceil() as usize;
-        self.rows = first.min(count)..last.min(count);
+    fn update(&mut self, end: Point<Pixels>, count: usize) {
+        let Cells {
+            columns,
+            width,
+            height,
+        } = self.cells;
+        self.count = count;
+        self.rows = Cells::span(self.start.y, end.y, height, count.div_ceil(columns));
+        self.columns = if columns == 1 {
+            0..1
+        } else {
+            Cells::span(self.start.x, end.x, width, columns)
+        };
+    }
+
+    fn contains(&self, item: usize) -> bool {
+        let columns = self.cells.columns;
+        self.rows.contains(&(item / columns)) && self.columns.contains(&(item % columns))
+    }
+
+    fn items(&self) -> impl Iterator<Item = usize> + use<> {
+        let (columns, count) = (self.columns.clone(), self.count);
+        let width = self.cells.columns;
+        self.rows
+            .clone()
+            .flat_map(move |row| columns.clone().map(move |column| row * width + column))
+            .filter(move |&item| item < count)
     }
 }
 
@@ -41,12 +97,15 @@ impl Browser {
         let m = e.modifiers;
         self.marquee = Some(Marquee {
             down: e.position,
-            start_y: e.position.y - scroll.bounds().top() - scroll.offset().y,
+            start: e.position - scroll.bounds().origin - point(px(0.), scroll.offset().y),
             pointer: e.position,
             extend: m.shift || if cfg!(windows) { m.control } else { m.platform },
             active: false,
             cancelled: false,
             rows: 0..0,
+            columns: 0..0,
+            cells: self.cells,
+            count: 0,
         });
         cx.notify();
     }
@@ -86,9 +145,10 @@ impl Browser {
             scroll.set_offset(point(offset.x, next));
             w.request_animation_frame();
         }
-        drag.update_rows(y, bounds.top(), next, count);
-        let start = (drag.start_y + bounds.top() + next).clamp(bounds.top(), bounds.bottom());
         let x = pointer.x.clamp(bounds.left(), bounds.right());
+        let end = point(x, y) - bounds.origin - point(px(0.), next);
+        drag.update(end, count);
+        let start = (drag.start.y + bounds.top() + next).clamp(bounds.top(), bounds.bottom());
         Some(Bounds::from_corners(
             point(drag.down.x.min(x), start.min(y)),
             point(drag.down.x.max(x), start.max(y)),
@@ -97,7 +157,7 @@ impl Browser {
 
     pub(super) fn is_marked(&self, row: usize, selected: bool) -> bool {
         match self.marquee.as_ref().filter(|m| m.active && !m.cancelled) {
-            Some(m) => m.rows.contains(&row) || (m.extend && selected),
+            Some(m) => m.contains(row) || (m.extend && selected),
             None => selected,
         }
     }
@@ -110,12 +170,11 @@ impl Browser {
             .map_or(tab.selected.len(), |m| {
                 if m.extend {
                     tab.selected.len()
-                        + m.rows
-                            .clone()
+                        + m.items()
                             .filter(|&i| !tab.selected.contains(&tab.row(i).path))
                             .count()
                 } else {
-                    m.rows.len()
+                    m.items().count()
                 }
             })
     }
@@ -156,10 +215,9 @@ impl Browser {
         };
         let scroll = self.list_scroll();
         let bounds = scroll.bounds();
-        drag.update_rows(
-            position.y.clamp(bounds.top(), bounds.bottom()),
-            bounds.top(),
-            scroll.offset().y,
+        let end = position.clamp(&bounds.origin, &bounds.bottom_right());
+        drag.update(
+            end - bounds.origin - point(px(0.), scroll.offset().y),
             self.tab().visible.len(),
         );
         let tab = self.current();
@@ -168,7 +226,7 @@ impl Browser {
         } else {
             Default::default()
         };
-        selected.extend(drag.rows.map(|row| tab.row(row).path.clone()));
+        selected.extend(drag.items().map(|row| tab.row(row).path.clone()));
         tab.select(selected);
         cx.notify();
     }

@@ -33,6 +33,7 @@ actions!(
         NewTab,
         CloseTab,
         ToggleHidden,
+        ToggleGrid,
         CopyPath,
         GoBack,
         GoForward,
@@ -115,6 +116,7 @@ pub fn bind(cx: &mut App) {
     bind("new_tab", "cmd-t", "ctrl-t", Box::new(NewTab));
     bind("close_tab", "cmd-w", "ctrl-w", Box::new(CloseTab));
     bind("hidden", "cmd->", "ctrl->", Box::new(ToggleHidden));
+    bind("grid", "cmd-shift-g", "ctrl-shift-g", Box::new(ToggleGrid));
     bind(
         "copy_path",
         "cmd-shift-c",
@@ -143,6 +145,7 @@ fn load(name: &str) -> serde_json::Value {
 
 pub struct Appearance {
     pub hidden: bool,
+    pub grid: bool,
     pub dark: Option<bool>,
     pub widths: Option<[f32; 4]>,
 }
@@ -151,6 +154,7 @@ pub fn appearance() -> Appearance {
     let config = load("appearance.json");
     Appearance {
         hidden: config["hidden"].as_bool().unwrap_or(true),
+        grid: config["grid"].as_bool().unwrap_or(false),
         dark: config["dark"].as_bool(),
         widths: serde_json::from_value(config["widths"].clone()).ok(),
     }

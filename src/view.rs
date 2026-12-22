@@ -59,6 +59,7 @@ impl Colors {
 const SCROLLBAR: f32 = 14.;
 /// Width shared by file icons and thumbnails, so names line up.
 const ICON: f32 = 26.;
+const TILE_PICTURE: f32 = 88.;
 
 fn scrollbar<H: ScrollbarHandle + Clone>(id: &'static str, handle: &H, c: Colors) -> Div {
     div().absolute().inset_0().child(
@@ -82,7 +83,8 @@ fn scrollbar<H: ScrollbarHandle + Clone>(id: &'static str, handle: &H, c: Colors
 pub(super) fn line() -> Div {
     div().flex().items_center()
 }
-pub(super) fn folder() -> Div {
+pub(super) fn folder(scale: f32) -> Div {
+    let px = |length: f32| px(length * scale);
     div()
         .w(px(19.))
         .h(px(15.))
@@ -142,115 +144,99 @@ fn search_status(count: usize, search: &files::Search) -> String {
 }
 
 impl Browser {
-    fn row(&self, i: usize, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
+    fn picture(&self, entry: &files::Entry, side: f32, c: Colors) -> Div {
+        let big = side > ICON;
+        let mut thumbs = self.thumbs.borrow_mut();
+        let (thumb, drawn) = (thumbs.get(entry), thumbs.side);
+        drop(thumbs);
+        line()
+            .size(px(side))
+            .flex_shrink_0()
+            .justify_center()
+            .child(if entry.directory {
+                folder(if big { side / 28. } else { 1. }).into_any_element()
+            } else if let Some(image) = thumb {
+                let pixels = image.size(0);
+                let [width, height] = [pixels.width.0, pixels.height.0].map(|n| n.max(1) as f32);
+                // Small pictures keep their size.
+                let scale = (side / width.max(height)).min(side / drawn as f32);
+                img(image)
+                    .w(px(width * scale))
+                    .h(px(height * scale))
+                    .rounded(px(2.))
+                    // White pictures need an edge. Drawings have their own shape.
+                    .when(entry.kind != "SVG", |s| s.border_1().border_color(c.line))
+                    .into_any_element()
+            } else {
+                let color = match entry.kind.as_str() {
+                    "RS" | "JS" | "TOML" => 0xe08e39,
+                    "MD" | "TXT" | "DOCX" => 0x438bed,
+                    "PNG" | "SVG" | "JPG" => 0x986cda,
+                    "JSON" | "YML" => 0x25a879,
+                    _ => 0x8394ae,
+                };
+                Icon::new(I::FileText)
+                    .size(px(if big { side * 0.55 } else { 17. }))
+                    .text_color(rgb(color))
+                    .into_any_element()
+            })
+    }
+
+    /// Lets the pointer pick the item up together with the rest of the selection.
+    fn draggable(&self, i: usize, element: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let entry = self.tab().row(i);
+        let weak = cx.weak_entity();
+        let directory = entry.directory;
+        let origin = entry.path.clone();
+        let label = entry.name.clone();
+        element
+            .on_drag(
+                DraggedFiles(Default::default()),
+                move |drag, grab, _, cx| {
+                    let files = weak
+                        .update(cx, |this, _| {
+                            this.marquee = None;
+                            if this.tab().selected.contains(&origin) {
+                                this.selected_files()
+                            } else {
+                                vec![(origin.clone(), directory)]
+                            }
+                        })
+                        .unwrap_or_default();
+                    let count = files.len();
+                    let _ = drag.0.set(FileDragPaths::new(files));
+                    cx.new(|_| DragPreview {
+                        browser: weak.clone(),
+                        label: label.clone(),
+                        directory,
+                        count,
+                        grab,
+                    })
+                },
+            )
+            .external_drag_payload(|drag: &DraggedFiles, _, _| {
+                drag.0.get().cloned().map(ExternalDragPayload::Files)
+            })
+    }
+
+    /// Dimming, clicks and the context menu, the same in the list and the grid.
+    fn item(
+        &self,
+        i: usize,
+        element: Stateful<Div>,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let tab = self.tab();
         let entry = tab.row(i);
         let path = entry.path.clone();
         let selected = self.is_marked(i, tab.selected.contains(&path));
         let single = !selected || tab.selected.len() == 1;
         let focus = self.focus.clone();
-        let weak = cx.weak_entity();
         let directory = entry.directory;
-        let origin = path.clone();
-        let label = entry.name.clone();
         let searching = tab.search.is_some();
-        // Where a result lives, relative to the open folder.
-        let below = path
-            .parent()
-            .filter(|_| searching)
-            .and_then(|parent| parent.strip_prefix(&tab.path).ok())
-            .filter(|below| !below.as_os_str().is_empty())
-            .map(|below| below.display().to_string());
-        let name =
-            line()
-                .id(("drag", i))
-                .min_w_0()
-                .max_w_full()
-                .on_drag(
-                    DraggedFiles(Default::default()),
-                    move |drag, grab, _, cx| {
-                        let files = weak
-                            .update(cx, |this, _| {
-                                this.marquee = None;
-                                if this.tab().selected.contains(&origin) {
-                                    this.selected_files()
-                                } else {
-                                    vec![(origin.clone(), directory)]
-                                }
-                            })
-                            .unwrap_or_default();
-                        let count = files.len();
-                        let _ = drag.0.set(FileDragPaths::new(files));
-                        cx.new(|_| DragPreview {
-                            browser: weak.clone(),
-                            label: label.clone(),
-                            directory,
-                            count,
-                            grab,
-                        })
-                    },
-                )
-                .external_drag_payload(|drag: &DraggedFiles, _, _| {
-                    drag.0.get().cloned().map(ExternalDragPayload::Files)
-                })
-                .gap(px(7.))
-                .text_color(c.fg)
-                .when(entry.hidden, |s| s.text_color(c.low))
-                .child(line().w(px(ICON)).flex_shrink_0().justify_center().child(
-                    if entry.directory {
-                        folder().into_any_element()
-                    } else if let Some(image) = self.thumbs.borrow_mut().get(entry) {
-                        img(image)
-                            .max_w(px(ICON))
-                            .max_h(px(ICON))
-                            .rounded(px(2.))
-                            .into_any_element()
-                    } else {
-                        let color = match entry.kind.as_str() {
-                            "RS" | "JS" | "TOML" => 0xe08e39,
-                            "MD" | "TXT" | "DOCX" => 0x438bed,
-                            "PNG" | "SVG" | "JPG" => 0x986cda,
-                            "JSON" | "YML" => 0x25a879,
-                            _ => 0x8394ae,
-                        };
-                        Icon::new(I::FileText)
-                            .size(px(17.))
-                            .text_color(rgb(color))
-                            .into_any_element()
-                    },
-                ))
-                .child(div().truncate().child(entry.name.clone()))
-                .when_some(below, |s, below| {
-                    s.child(
-                        div()
-                            .flex_1()
-                            .min_w(px(60.))
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(c.low)
-                            .child(below),
-                    )
-                })
-                .when(entry.link, |s| {
-                    s.child(Icon::new(I::ExternalLink).size(px(12.)))
-                });
-        let date = entry
-            .modified
-            .map(|m| {
-                DateTime::<Local>::from(m)
-                    .format("%d %b %Y  %H:%M")
-                    .to_string()
-            })
-            .unwrap_or("—".into());
-        line()
-            .id(("row", i))
+        element
             .when(directory, |row| self.drop_target(row, path.clone(), c, cx))
-            .w_full()
-            .h(px(marquee::ROW_HEIGHT))
-            .pr(px(SCROLLBAR))
-            .border_b_1()
-            .border_color(c.rule)
-            .text_color(c.low)
             .when(
                 self.cut
                     .as_ref()
@@ -260,15 +246,6 @@ impl Browser {
             .when(self.is_dragged(&path), |s| s.opacity(0.45))
             .when(selected, |s| s.bg(c.pick))
             .when(!selected, |s| s.hover(move |s| s.bg(c.hover)))
-            .child(cell(Column::Name, self.fitted).child(name))
-            .child(cell(Column::Modified, self.fitted).child(date))
-            .child(
-                cell(Column::Kind, self.fitted).child(div().truncate().child(entry.kind.clone())),
-            )
-            .child(
-                cell(Column::Size, self.fitted)
-                    .child(entry.size.map(files::bytes).unwrap_or("—".into())),
-            )
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
                 if this.marquee.as_ref().is_some_and(|m| m.active) {
                     return;
@@ -345,6 +322,96 @@ impl Browser {
                     .separator()
                     .menu("Properties", Box::new(ShowProperties))
             })
+    }
+
+    fn row(&self, i: usize, c: Colors, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let tab = self.tab();
+        let entry = tab.row(i);
+        // Where a result lives, relative to the open folder.
+        let below = entry
+            .path
+            .parent()
+            .filter(|_| tab.search.is_some())
+            .and_then(|parent| parent.strip_prefix(&tab.path).ok())
+            .filter(|below| !below.as_os_str().is_empty())
+            .map(|below| below.display().to_string());
+        let name = line().id(("drag", i)).min_w_0().max_w_full();
+        let name = self
+            .draggable(i, name, cx)
+            .gap(px(7.))
+            .text_color(c.fg)
+            .when(entry.hidden, |s| s.text_color(c.low))
+            .child(self.picture(entry, ICON, c))
+            .child(div().truncate().child(entry.name.clone()))
+            .when_some(below, |s, below| {
+                s.child(
+                    div()
+                        .flex_1()
+                        .min_w(px(60.))
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(c.low)
+                        .child(below),
+                )
+            })
+            .when(entry.link, |s| {
+                s.child(Icon::new(I::ExternalLink).size(px(12.)))
+            });
+        let date = entry
+            .modified
+            .map(|m| {
+                DateTime::<Local>::from(m)
+                    .format("%d %b %Y  %H:%M")
+                    .to_string()
+            })
+            .unwrap_or("—".into());
+        let row = line()
+            .id(("row", i))
+            .w_full()
+            .h(px(marquee::ROW_HEIGHT))
+            .pr(px(SCROLLBAR))
+            .border_b_1()
+            .border_color(c.rule)
+            .text_color(c.low)
+            .child(cell(Column::Name, self.fitted).child(name))
+            .child(cell(Column::Modified, self.fitted).child(date))
+            .child(
+                cell(Column::Kind, self.fitted).child(div().truncate().child(entry.kind.clone())),
+            )
+            .child(
+                cell(Column::Size, self.fitted)
+                    .child(entry.size.map(files::bytes).unwrap_or("—".into())),
+            );
+        self.item(i, row, c, cx)
+    }
+
+    fn tile(&self, i: usize, c: Colors, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let entry = self.tab().row(i);
+        let grip = div().id(("drag", i)).flex().flex_col().items_center();
+        let grip = self
+            .draggable(i, grip, cx)
+            .max_w_full()
+            .gap(px(4.))
+            .text_color(c.fg)
+            .when(entry.hidden, |s| s.text_color(c.low))
+            .child(self.picture(entry, TILE_PICTURE, c))
+            .child(
+                div()
+                    .max_w_full()
+                    .text_size(px(12.))
+                    .truncate()
+                    .child(entry.name.clone()),
+            );
+        let tile = div()
+            .id(("row", i))
+            .w(px(self.cells.width))
+            .h(px(self.cells.height))
+            .flex_shrink_0()
+            .px(px(8.))
+            .pt(px(8.))
+            .rounded_md()
+            .child(grip);
+        self.item(i, tile, c, cx)
     }
 
     fn sidebar(&self, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
@@ -561,7 +628,7 @@ impl Browser {
                     .cursor_pointer()
                     .when(i == self.active, |s| s.bg(c.bg).shadow_sm())
                     .when(i != self.active, |s| s.hover(move |s| s.bg(c.hover)))
-                    .child(folder())
+                    .child(folder(1.))
                     .child(div().flex_1().truncate().child(name))
                     .child(
                         line()
@@ -620,6 +687,22 @@ impl Browser {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_hidden(cx))),
             )
             .child(
+                tool(
+                    if self.grid {
+                        "Show as list"
+                    } else {
+                        "Show as grid"
+                    },
+                    if self.grid {
+                        assets::IconName::List
+                    } else {
+                        assets::IconName::LayoutGrid
+                    },
+                    c,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_grid(cx))),
+            )
+            .child(
                 tool("Change theme", if dark { I::Sun } else { I::Moon }, c)
                     .on_click(cx.listener(|this, _, w, cx| this.theme(w, cx))),
             );
@@ -652,7 +735,10 @@ impl Render for Browser {
         {
             self.cut = None;
         }
-        let side = (ICON * window.scale_factor()).round() as u32;
+        let list = view - SCROLLBAR - self.fitted[SIDEBAR];
+        self.cells = marquee::Cells::new(self.grid, list);
+        let side = if self.grid { TILE_PICTURE } else { ICON };
+        let side = (side * window.scale_factor()).round() as u32;
         self.thumbs.get_mut().resize(side);
         let dark = Theme::global(cx).is_dark();
         let c = Colors::new(dark);
@@ -764,10 +850,22 @@ impl Render for Browser {
         } else {
             uniform_list(
                 "files",
-                count,
+                count.div_ceil(self.cells.columns),
                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    let count = this.tab().visible.len();
+                    let columns = this.cells.columns;
                     let rows = range
-                        .map(|i| this.row(i, c, cx).into_any_element())
+                        .map(|row| {
+                            if !this.grid {
+                                return this.row(row, c, cx).into_any_element();
+                            }
+                            let first = row * columns;
+                            let mut tiles = div().flex();
+                            for i in first..(first + columns).min(count) {
+                                tiles = tiles.child(this.tile(i, c, cx));
+                            }
+                            tiles.into_any_element()
+                        })
                         .collect();
                     this.load_thumbs(cx);
                     rows
@@ -958,6 +1056,7 @@ impl Render for Browser {
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleHidden, _, cx| this.toggle_hidden(cx)))
+            .on_action(cx.listener(|this, _: &ToggleGrid, _, cx| this.toggle_grid(cx)))
             .on_action(cx.listener(|this, _: &ToggleTheme, w, cx| this.theme(w, cx)))
             .on_action(cx.listener(|this, _: &CopyPath, _, cx| this.copy(cx)))
             .on_action(cx.listener(|this, _: &Reload, _, cx| this.refresh(cx)))
@@ -1008,8 +1107,9 @@ impl Render for Browser {
                     cx.notify();
                 } else if this.focus.is_focused(w) {
                     match event.keystroke.key.as_str() {
-                        "down" => this.step(false, event.keystroke.modifiers.shift, cx),
-                        "up" => this.step(true, event.keystroke.modifiers.shift, cx),
+                        key @ ("down" | "up" | "left" | "right" | "home" | "end") => {
+                            this.step(key, event.keystroke.modifiers.shift, cx)
+                        }
                         "enter" => this.open(w, cx),
                         "backspace" => this.up(w, cx),
                         _ => {

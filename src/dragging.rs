@@ -209,7 +209,7 @@ impl Render for DragPreview {
                             .child(self.count.to_string())
                             .into_any_element()
                     } else if self.directory {
-                        folder().into_any_element()
+                        folder(1.).into_any_element()
                     } else {
                         Icon::new(IconName::FileText)
                             .size(px(17.))
