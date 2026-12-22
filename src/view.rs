@@ -2,6 +2,7 @@ use super::*;
 use chrono::{DateTime, Datelike, Local};
 use dragging::{DragPreview, DraggedFiles};
 use files::{Column, Scope};
+use gpui_kit::assets::IconName as L;
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::{
     component::{
@@ -79,6 +80,11 @@ fn scrollbar<H: ScrollbarHandle + Clone>(id: &'static str, handle: &H, c: Colors
                     .thumb_active(|t| t.bg(c.low).inset(px(3.)).radius(px(4.)))
             }),
     )
+}
+
+/// An icon in a context menu.
+fn glyph(icon: L, c: Colors) -> Icon {
+    Icon::new(icon).size(px(15.)).mr(px(5.)).text_color(c.ink)
 }
 
 pub(super) fn line() -> Div {
@@ -302,61 +308,100 @@ impl Browser {
             )
             .context_menu(move |menu, _, _| {
                 let menu = menu.action_context(focus.clone());
-                let menu = if single {
-                    menu.menu(tr!("Open"), Box::new(OpenItem))
-                        .menu(tr!("Preview"), Box::new(PreviewItem))
+                menu.when(single, |menu| {
+                    menu.menu_with_icon(tr!("Open"), glyph(L::FolderOpen, c), Box::new(OpenItem))
+                        .menu_with_icon(tr!("Preview"), glyph(L::Eye, c), Box::new(PreviewItem))
                         .when(directory, |m| {
-                            m.menu(tr!("Open in New Tab"), Box::new(OpenTab))
+                            m.menu_with_icon(
+                                tr!("Open in New Tab"),
+                                glyph(L::SquarePlus, c),
+                                Box::new(OpenTab),
+                            )
                         })
                         .when(searching, |m| {
-                            m.menu(tr!("Show in Folder"), Box::new(ShowInFolder))
+                            m.menu_with_icon(
+                                tr!("Show in Folder"),
+                                glyph(L::FolderSearch, c),
+                                Box::new(ShowInFolder),
+                            )
                         })
-                        .menu(tr!("Open With…"), Box::new(OpenWith))
-                        .menu(
+                        .separator()
+                        .menu_with_icon(
+                            tr!("Open in Editor"),
+                            glyph(L::CodeXml, c),
+                            Box::new(OpenEditor),
+                        )
+                        .menu_with_icon(
+                            tr!("Open in Terminal"),
+                            glyph(L::SquareTerminal, c),
+                            Box::new(OpenTerminal),
+                        )
+                        .menu_with_icon(
                             if cfg!(windows) {
                                 tr!("Show in Explorer")
                             } else {
                                 tr!("Reveal in Finder")
                             },
+                            glyph(L::ExternalLink, c),
                             Box::new(Reveal),
                         )
+                        .menu_with_icon(
+                            tr!("Open With…"),
+                            glyph(L::AppWindow, c),
+                            Box::new(OpenWith),
+                        )
                         .separator()
-                        .menu(tr!("Open in Editor"), Box::new(OpenEditor))
-                        .menu(tr!("Open in Terminal"), Box::new(OpenTerminal))
-                        .separator()
-                } else {
-                    menu
-                };
-                menu.menu(tr!("Cut"), Box::new(CutItems))
-                    .menu(tr!("Copy"), Box::new(CopyItems))
-                    .when(directory && single, |m| {
-                        m.menu(tr!("Paste into Folder"), Box::new(PasteInto))
-                    })
-                    .menu(
-                        if single {
-                            tr!("Copy Path")
-                        } else {
-                            tr!("Copy Paths")
-                        },
-                        Box::new(CopyPath),
+                })
+                .menu_with_icon(tr!("Cut"), glyph(L::Scissors, c), Box::new(CutItems))
+                .menu_with_icon(tr!("Copy"), glyph(L::Copy, c), Box::new(CopyItems))
+                .when(directory && single, |m| {
+                    m.menu_with_icon(
+                        tr!("Paste into Folder"),
+                        glyph(L::ClipboardPaste, c),
+                        Box::new(PasteInto),
                     )
-                    .separator()
-                    .menu(tr!("Compress to ZIP"), Box::new(CompressItems))
-                    .when(archive, |m| {
-                        m.menu(tr!("Extract Here"), Box::new(ExtractItem))
-                    })
-                    .separator()
-                    .when(single, |m| m.menu(tr!("Rename…"), Box::new(RenameItem)))
-                    .menu(
-                        if cfg!(windows) {
-                            tr!("Move to Recycle Bin…")
-                        } else {
-                            tr!("Move to Trash…")
-                        },
-                        Box::new(TrashItems),
+                })
+                .menu_with_icon(
+                    if single {
+                        tr!("Copy Path")
+                    } else {
+                        tr!("Copy Paths")
+                    },
+                    glyph(L::Link, c),
+                    Box::new(CopyPath),
+                )
+                .separator()
+                .when(single, |m| {
+                    m.menu_with_icon(tr!("Rename…"), glyph(L::Pencil, c), Box::new(RenameItem))
+                })
+                .menu_with_icon(
+                    tr!("Compress to ZIP"),
+                    glyph(L::FolderArchive, c),
+                    Box::new(CompressItems),
+                )
+                .when(archive, |m| {
+                    m.menu_with_icon(
+                        tr!("Extract Here"),
+                        glyph(L::PackageOpen, c),
+                        Box::new(ExtractItem),
                     )
-                    .separator()
-                    .menu(tr!("Properties"), Box::new(ShowProperties))
+                })
+                .separator()
+                .menu_with_icon(
+                    if cfg!(windows) {
+                        tr!("Move to Recycle Bin…")
+                    } else {
+                        tr!("Move to Trash…")
+                    },
+                    glyph(L::Trash, c).text_color(rgb(0xd9534f)),
+                    Box::new(TrashItems),
+                )
+                .separator()
+                .menu_with_icon(
+                    tr!("Properties"),
+                    glyph(L::Info, c),
+                    Box::new(ShowProperties),
+                )
             })
     }
 
@@ -801,20 +846,48 @@ impl Browser {
             )
             .context_menu(move |m, _, _| {
                 m.action_context(list_focus.clone())
-                    .menu(tr!("New Folder…"), Box::new(NewFolder))
-                    .menu(tr!("New File…"), Box::new(NewFile))
+                    .menu_with_icon(
+                        tr!("New Folder…"),
+                        glyph(L::FolderPlus, c),
+                        Box::new(NewFolder),
+                    )
+                    .menu_with_icon(tr!("New File…"), glyph(L::FilePlus, c), Box::new(NewFile))
                     .separator()
-                    .menu(tr!("Undo"), Box::new(UndoItems))
-                    .menu(tr!("Paste"), Box::new(PasteItems))
-                    .menu(tr!("Copy Folder Path"), Box::new(CopyPath))
+                    .menu_with_icon(
+                        tr!("Open in Editor"),
+                        glyph(L::CodeXml, c),
+                        Box::new(OpenEditor),
+                    )
+                    .menu_with_icon(
+                        tr!("Open in Terminal"),
+                        glyph(L::SquareTerminal, c),
+                        Box::new(OpenTerminal),
+                    )
                     .separator()
-                    .menu(tr!("Open in Editor"), Box::new(OpenEditor))
-                    .menu(tr!("Open in Terminal"), Box::new(OpenTerminal))
+                    .menu_with_icon(tr!("Undo"), glyph(L::Undo2, c), Box::new(UndoItems))
+                    .menu_with_icon(
+                        tr!("Paste"),
+                        glyph(L::ClipboardPaste, c),
+                        Box::new(PasteItems),
+                    )
+                    .menu_with_icon(
+                        tr!("Copy Folder Path"),
+                        glyph(L::Link, c),
+                        Box::new(CopyPath),
+                    )
                     .separator()
-                    .menu(tr!("Select All"), Box::new(SelectItems))
-                    .menu(tr!("Refresh"), Box::new(Reload))
+                    .menu_with_icon(
+                        tr!("Select All"),
+                        glyph(L::ListChecks, c),
+                        Box::new(SelectItems),
+                    )
+                    .menu_with_icon(tr!("Refresh"), glyph(L::RefreshCw, c), Box::new(Reload))
                     .separator()
-                    .menu(tr!("Properties"), Box::new(ShowProperties))
+                    .menu_with_icon(
+                        tr!("Properties"),
+                        glyph(L::Info, c),
+                        Box::new(ShowProperties),
+                    )
             })
     }
     fn toolbar(&self, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
@@ -916,7 +989,7 @@ impl Browser {
                 ),
             )
             .child(
-                tool(tr!("Search subfolders"), assets::IconName::FolderTree, c)
+                tool(tr!("Search subfolders"), L::FolderTree, c)
                     .when(tab.scope == Scope::Names, |s| {
                         s.bg(c.pick).text_color(c.ink)
                     })
@@ -925,7 +998,7 @@ impl Browser {
             .child(
                 tool(
                     tr!("Search in files, except those Git ignores"),
-                    assets::IconName::TextSearch,
+                    L::TextSearch,
                     c,
                 )
                 .when(tab.scope == Scope::Contents, |s| {
@@ -978,66 +1051,61 @@ impl Browser {
                     })),
             );
         }
-        let bar = line()
-            .w_full()
-            .min_w_0()
-            .h(px(45.))
-            .flex_shrink_0()
-            .px(px(10.))
-            .gap_1()
-            .bg(c.chrome)
-            .when(!cfg!(target_os = "macos"), |s| {
-                s.border_b_1().border_color(c.line)
-            })
-            .child(tabs)
-            .child(
-                tool(tr!("New tab"), I::Plus, c)
-                    .on_click(cx.listener(|this, _, w, cx| this.new_tab(w, cx))),
-            )
-            .child(div().flex_1())
-            .child(
-                tool(tr!("New folder"), assets::IconName::FolderPlus, c).on_click(
+        let bar =
+            line()
+                .w_full()
+                .min_w_0()
+                .h(px(45.))
+                .flex_shrink_0()
+                .px(px(10.))
+                .gap_1()
+                .bg(c.chrome)
+                .when(!cfg!(target_os = "macos"), |s| {
+                    s.border_b_1().border_color(c.line)
+                })
+                .child(tabs)
+                .child(
+                    tool(tr!("New tab"), I::Plus, c)
+                        .on_click(cx.listener(|this, _, w, cx| this.new_tab(w, cx))),
+                )
+                .child(div().flex_1())
+                .child(tool(tr!("New folder"), L::FolderPlus, c).on_click(
                     cx.listener(|this, _, w, cx| this.begin_name(NameAction::Folder, w, cx)),
-                ),
-            )
-            .child(
-                tool(tr!("Copy path"), I::Copy, c)
-                    .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
-            )
-            .child(
-                tool(
-                    tr!("Toggle hidden files"),
-                    if self.hidden { I::Eye } else { I::EyeOff },
-                    c,
+                ))
+                .child(
+                    tool(tr!("Copy path"), I::Copy, c)
+                        .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
                 )
-                .when(self.hidden, |s| s.text_color(c.ink))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_hidden(cx))),
-            )
-            .child(
-                tool(
-                    if self.grid {
-                        tr!("Show as list")
-                    } else {
-                        tr!("Show as grid")
-                    },
-                    if self.grid {
-                        assets::IconName::List
-                    } else {
-                        assets::IconName::LayoutGrid
-                    },
-                    c,
+                .child(
+                    tool(
+                        tr!("Toggle hidden files"),
+                        if self.hidden { I::Eye } else { I::EyeOff },
+                        c,
+                    )
+                    .when(self.hidden, |s| s.text_color(c.ink))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_hidden(cx))),
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_grid(cx))),
-            )
-            .child(
-                tool(tr!("Two panes"), assets::IconName::Columns2, c)
-                    .when(self.split.is_some(), |s| s.text_color(c.ink))
-                    .on_click(cx.listener(|this, _, w, cx| this.toggle_split(w, cx))),
-            )
-            .child(
-                tool(tr!("Change theme"), if dark { I::Sun } else { I::Moon }, c)
-                    .on_click(cx.listener(|this, _, w, cx| this.theme(w, cx))),
-            );
+                .child(
+                    tool(
+                        if self.grid {
+                            tr!("Show as list")
+                        } else {
+                            tr!("Show as grid")
+                        },
+                        if self.grid { L::List } else { L::LayoutGrid },
+                        c,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_grid(cx))),
+                )
+                .child(
+                    tool(tr!("Two panes"), L::Columns2, c)
+                        .when(self.split.is_some(), |s| s.text_color(c.ink))
+                        .on_click(cx.listener(|this, _, w, cx| this.toggle_split(w, cx))),
+                )
+                .child(
+                    tool(tr!("Change theme"), if dark { I::Sun } else { I::Moon }, c)
+                        .on_click(cx.listener(|this, _, w, cx| this.theme(w, cx))),
+                );
         #[cfg(target_os = "macos")]
         {
             gpui_kit::component::TitleBar::new()
@@ -1396,7 +1464,7 @@ impl Render for Browser {
                                     .flex_shrink_0()
                                     .max_w(px(220.))
                                     .gap_1()
-                                    .child(Icon::new(assets::IconName::GitBranch).size(px(12.)))
+                                    .child(Icon::new(L::GitBranch).size(px(12.)))
                                     .child(div().truncate().child(repo.branch.clone())),
                             )
                         },

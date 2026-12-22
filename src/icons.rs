@@ -9,7 +9,26 @@ use std::borrow::Cow;
 icon_assets!(
     Extra,
     [
-        Columns2, FolderPlus, FolderTree, GitBranch, LayoutGrid, List, TextSearch
+        AppWindow,
+        ClipboardPaste,
+        CodeXml,
+        Columns2,
+        FilePlus,
+        FolderArchive,
+        FolderPlus,
+        FolderSearch,
+        FolderTree,
+        GitBranch,
+        LayoutGrid,
+        Link,
+        List,
+        ListChecks,
+        PackageOpen,
+        Pencil,
+        Scissors,
+        SquarePlus,
+        TextSearch,
+        Trash
     ]
 );
 
