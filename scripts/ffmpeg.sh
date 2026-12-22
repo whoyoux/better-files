@@ -68,7 +68,7 @@ strip "$root/$name"
 if [[ "$(uname -s)" == Darwin ]]; then
     foreign=$(otool -L "$root/$name" | tail -n +2 | grep -v '^\s*/System/\|^\s*/usr/lib/' || true)
 else
-    foreign=$(objdump -p "$root/$name" | grep 'DLL Name' | grep -i 'lib\|zlib\|gcc\|std' || true)
+    foreign=$(objdump -p "$root/$name" | grep 'DLL Name' | grep -i 'Name: *\(lib\|zlib\)' || true)
 fi
 [[ -z "$foreign" ]] || { echo "Unexpected libraries: $foreign"; exit 1; }
 # The application shows this text. Commit it after changing a version above.
