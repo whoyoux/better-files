@@ -454,7 +454,9 @@ fn publish(
         let replacing = taken && conflict == Conflict::Replace;
         if replacing {
             refuse(&target, conflict, protected)?;
-            crate::jobs::send_to_trash(std::slice::from_ref(&target))
+            crate::bin::send(std::slice::from_ref(&target))
+                .error
+                .map_or(Ok(()), Err)
                 .with_context(|| format!("Could not move {} to the {BIN}", target.display()))?;
         }
         let Err(error) = try_rename(item, &target) else {

@@ -250,7 +250,8 @@ impl Browser {
         cx.spawn(async move |weak, cx| {
             if answer.await == Ok(1) {
                 let _ = weak.update(cx, |this, cx| {
-                    this.trash_paths(paths.into_iter().collect(), None, None, cx)
+                    let done = format!("Moved to {bin}");
+                    this.trash_paths(paths.into_iter().collect(), Some(done), None, cx)
                 });
             }
         })

@@ -21,7 +21,6 @@ ring = "0.17"
 semver = "1"
 serde_json = "1"
 tempfile = "3"
-trash = "5.4.2"
 ureq = "3"
 velopack = "=1.2.161"
 
@@ -36,12 +35,13 @@ block2 = "0.6"
 libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSPasteboard"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSError", "NSURL", "std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSError", "NSFileManager", "NSString", "NSURL", "std"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFCGTypes", "CFString", "CFURL", "std"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGBitmapContext", "CGColorSpace", "CGContext", "CGImage", "CGPDFDocument", "CGPDFPage", "CGPDFContext", "std"] }
 objc2-quick-look-thumbnailing = { version = "0.3", default-features = false, features = ["QLThumbnailGenerationRequest", "QLThumbnailGenerator", "QLThumbnailRepresentation", "block2", "objc2-core-foundation", "objc2-core-graphics", "std"] }
 
 [target.'cfg(windows)'.dependencies]
+trash = "5.4.2"
 windows = { version = "0.62", features = [
     "Data_Pdf", "Foundation", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_Graphics_Gdi",
     "Win32_System_Com", "Win32_UI_Shell",

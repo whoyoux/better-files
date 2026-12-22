@@ -19,8 +19,8 @@ pub(super) enum Undo {
     Move(Vec<(PathBuf, PathBuf)>),
     /// Copies and new items. Undo sends them to the Trash.
     Create(Vec<PathBuf>),
-    /// The system Trash keeps these. Holds a place so undo never skips to an older action.
-    Trash,
+    /// Original path of each deleted item and its place in the Trash.
+    Trash(Vec<(PathBuf, PathBuf)>),
 }
 
 pub(super) struct Job {
@@ -34,23 +34,15 @@ pub(super) struct Job {
     pub undoing: Option<Undo>,
 }
 
-pub(super) fn send_to_trash(paths: &[PathBuf]) -> anyhow::Result<()> {
-    let context = trash::TrashContext::new();
-    #[cfg(target_os = "macos")]
-    let context = {
-        use trash::macos::{DeleteMethod, TrashContextExtMacos};
-        let mut native = context;
-        native.set_delete_method(DeleteMethod::NsFileManager);
-        native
-    };
-    Ok(context.delete_all(paths)?)
-}
-
-fn describe(done: &[(PathBuf, PathBuf)]) -> String {
+// The Trash can store an item under another name, so tell it by the original one.
+fn describe(kind: Kind, done: &[(PathBuf, PathBuf)]) -> String {
     match done {
-        [(_, item)] => format!(
+        [(from, to)] => format!(
             "“{}”",
-            item.file_name().unwrap_or_default().to_string_lossy()
+            if kind == Kind::Trash { from } else { to }
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
         ),
         _ => format!("{} items", done.len()),
     }
@@ -118,7 +110,7 @@ impl Browser {
         } = report;
         self.message = match &error {
             Some(error) if done.is_empty() => Some(format!("{error:#}")),
-            Some(error) => Some(format!("{} done · {error:#}", describe(&done))),
+            Some(error) => Some(format!("{} done · {error:#}", describe(job.kind, &done))),
             None if done.is_empty() => (skipped > 0).then(|| format!("Skipped {skipped}")),
             None => job.done.as_ref().map(|text| {
                 let skipped = if skipped > 0 {
@@ -126,7 +118,7 @@ impl Browser {
                 } else {
                     String::new()
                 };
-                format!("{} · {text}{skipped}", describe(&done))
+                format!("{} · {text}{skipped}", describe(job.kind, &done))
             }),
         };
 
@@ -135,6 +127,10 @@ impl Browser {
             Some(Undo::Move(mut pairs)) if error.is_some() => {
                 pairs.retain(|(_, current)| !done.iter().any(|(from, _)| from == current));
                 Some(Undo::Move(pairs))
+            }
+            Some(Undo::Trash(mut pairs)) if error.is_some() => {
+                pairs.retain(|(_, place)| !done.iter().any(|(from, _)| from == place));
+                Some(Undo::Trash(pairs))
             }
             Some(Undo::Create(mut paths)) if error.is_some() => {
                 paths.retain(|path| path.symlink_metadata().is_ok());
@@ -147,11 +143,11 @@ impl Browser {
                 Kind::Copy | Kind::Create => {
                     Undo::Create(done.iter().map(|(_, to)| to.clone()).collect())
                 }
-                Kind::Trash => Undo::Trash,
+                Kind::Trash => Undo::Trash(done.clone()),
             }),
         };
         if let Some(undo) = undo {
-            if !matches!(undo, Undo::Trash) && self.message.is_some() {
+            if self.message.is_some() {
                 self.undo_offer = self.message.clone();
             }
             self.undo.push(undo);
@@ -222,24 +218,7 @@ impl Browser {
             folders: parents(paths.iter().map(PathBuf::as_path)),
             undoing,
         };
-        self.run_job(
-            job,
-            Arc::default(),
-            move |_| {
-                let error = send_to_trash(&paths).err();
-                Report {
-                    // A failure can come after some items already went.
-                    done: paths
-                        .into_iter()
-                        .filter(|path| error.is_none() || path.symlink_metadata().is_err())
-                        .map(|path| (path.clone(), path))
-                        .collect(),
-                    skipped: 0,
-                    error,
-                }
-            },
-            cx,
-        );
+        self.run_job(job, Arc::default(), move |_| bin::send(&paths), cx);
     }
 
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
@@ -249,15 +228,20 @@ impl Browser {
         self.undo_offer = None;
         match self.undo.pop() {
             None => self.message = Some("Nothing to undo".into()),
-            Some(Undo::Trash) => {
-                self.message = Some(
-                    if cfg!(windows) {
-                        "Restore deleted items from the Recycle Bin"
-                    } else {
-                        "Restore deleted items from the Trash"
-                    }
-                    .into(),
-                )
+            Some(Undo::Trash(pairs)) => {
+                let back = pairs.clone();
+                self.run_job(
+                    Job {
+                        label: "Putting back…",
+                        done: Some("Put back".into()),
+                        kind: Kind::Move,
+                        folders: jobs::parents(pairs.iter().map(|(from, _)| from.as_path())),
+                        undoing: Some(Undo::Trash(pairs)),
+                    },
+                    Arc::default(),
+                    move |control| bin::restore(back, control),
+                    cx,
+                );
             }
             Some(Undo::Create(mut paths)) => {
                 paths.retain(|path| path.symlink_metadata().is_ok());
