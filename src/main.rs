@@ -49,6 +49,9 @@ use std::{
     },
 };
 
+/// How many closed tabs can be opened again.
+const CLOSED_TABS: usize = 20;
+
 struct Page {
     tab: Tab,
     scroll: UniformListScrollHandle,
@@ -80,6 +83,8 @@ struct Browser {
     tabs: Vec<Page>,
     active: usize,
     previous: Option<usize>,
+    /// Position, folder and history of closed tabs, the latest last.
+    closed: Vec<(usize, PathBuf, [Vec<PathBuf>; 2])>,
     split: Option<panes::Split>,
     serial: u64,
     hidden: bool,
@@ -208,6 +213,7 @@ impl Browser {
             tabs: vec![Page::new(path)],
             active: 0,
             previous: None,
+            closed: Vec::new(),
             split: None,
             serial: 0,
             hidden: saved.hidden,
@@ -606,6 +612,12 @@ impl Browser {
             return;
         }
         self.split_without(i);
+        let tab = &mut self.tabs[i].tab;
+        let history = [&mut tab.back, &mut tab.forward].map(std::mem::take);
+        self.closed.push((i, tab.path.clone(), history));
+        if self.closed.len() > CLOSED_TABS {
+            self.closed.remove(0);
+        }
         self.tabs.remove(i);
         let previous = self
             .previous
@@ -620,6 +632,23 @@ impl Browser {
         }
         self.sync_watcher();
         self.reset_view(window, cx);
+    }
+    fn reopen_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((i, path, [back, forward])) = self.closed.pop() else {
+            return;
+        };
+        let i = i.min(self.tabs.len());
+        let mut page = Page::new(path);
+        page.tab.back = back;
+        page.tab.forward = forward;
+        self.tabs.insert(i, page);
+        self.previous = Some(self.active + usize::from(self.active >= i));
+        if let Some(split) = &mut self.split {
+            split.other += usize::from(split.other >= i);
+        }
+        self.active = i;
+        self.reset_view(window, cx);
+        self.reload(cx);
     }
     fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.naming = None;

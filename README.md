@@ -73,6 +73,7 @@ Type the start of a name to jump to it. Use arrows, Home and End to select, Ente
 | Search in files | ⌥⌘F | `search.contents` |
 | New tab | ⌘T | `new_tab` |
 | Close tab | ⌘W | `close_tab` |
+| Reopen closed tab | ⌘⇧T | `reopen_tab` |
 | Back / forward | ⌘[ / ⌘] | `back`, `forward` |
 | Parent folder | ⌘↑ | `up` |
 | Refresh | ⌘R | `refresh` |

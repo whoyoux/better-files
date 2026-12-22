@@ -1330,6 +1330,7 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &GoBack, w, cx| this.back(false, w, cx)))
             .on_action(cx.listener(|this, _: &GoForward, w, cx| this.back(true, w, cx)))
             .on_action(cx.listener(|this, _: &NewTab, w, cx| this.new_tab(w, cx)))
+            .on_action(cx.listener(|this, _: &ReopenTab, w, cx| this.reopen_tab(w, cx)))
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab(this.active, w, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
                 if this.info.is_some() {

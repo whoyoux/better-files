@@ -38,6 +38,7 @@ actions!(
         ShowInFolder,
         NewTab,
         CloseTab,
+        ReopenTab,
         ToggleHidden,
         ToggleGrid,
         ToggleSplit,
@@ -94,6 +95,7 @@ pub fn bind(cx: &mut App) {
     bind("search.contents", "cmd-alt-f", Box::new(SearchContents));
     bind("new_tab", "cmd-t", Box::new(NewTab));
     bind("close_tab", "cmd-w", Box::new(CloseTab));
+    bind("reopen_tab", "cmd-shift-t", Box::new(ReopenTab));
     bind("hidden", "cmd->", Box::new(ToggleHidden));
     bind("split", "cmd-\\", Box::new(ToggleSplit));
     bind("files.pane", "tab", Box::new(SwitchPane));
