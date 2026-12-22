@@ -13,6 +13,7 @@ mod rename;
 mod settings;
 mod system;
 mod transfer;
+mod tree;
 use commands::NameAction;
 mod update;
 mod view;
@@ -78,6 +79,7 @@ struct Browser {
     transfer: Option<Arc<transfer::Control>>,
     watcher: Option<watch::Watcher>,
     info: Option<info::Info>,
+    tree: tree::Tree,
     widths: widths::Widths,
     /// Widths as drawn in the current window.
     fitted: widths::Widths,
@@ -215,6 +217,7 @@ impl Browser {
             transfer: None,
             watcher: None,
             info: None,
+            tree: Default::default(),
             widths: saved.widths.unwrap_or(widths::DEFAULT),
             fitted: widths::DEFAULT,
             name_width: 0.,
@@ -388,6 +391,7 @@ impl Browser {
                                 this.scan_page(i, true, cx);
                             }
                         }
+                        this.load_branch(path.clone(), cx);
                         true
                     });
                     match refreshed {
@@ -430,7 +434,8 @@ impl Browser {
 
     fn sync_watcher(&self) {
         if let Some(watcher) = &self.watcher {
-            watcher.set(self.tabs.iter().map(|p| p.tab.path.clone()).collect());
+            let tabs = self.tabs.iter().map(|page| &page.tab.path);
+            watcher.set(tabs.chain(self.tree.folders()).cloned().collect());
         }
     }
 

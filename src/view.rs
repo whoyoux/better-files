@@ -316,6 +316,7 @@ impl Browser {
                 s.pr(px(SCROLLBAR + 2.))
             })
             .child(title("FAVORITES"));
+        let mut serial = 0;
         for (i, (label, path)) in self.favorites.iter().chain(&self.locations).enumerate() {
             if i == self.favorites.len() {
                 rail = rail
@@ -333,28 +334,7 @@ impl Browser {
                 "Volumes" => I::Network,
                 _ => I::Folder,
             };
-            let path = path.clone();
-            rail = rail.child(
-                line()
-                    .id(("location", i))
-                    .map(|s| self.drop_target(s, path.clone(), c, cx))
-                    .rounded_md()
-                    .gap(px(9.))
-                    .h(px(33.))
-                    .px(px(10.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(c.hover))
-                    .when(path == self.tab().path, |s| s.bg(c.pick).text_color(c.ink))
-                    .child(Icon::new(icon).size(px(16.)).text_color(c.ink))
-                    .child(div().min_w_0().truncate().child(label.clone()))
-                    .when(cfg!(windows) && i >= self.favorites.len(), |s| {
-                        let hint = path.display().to_string();
-                        s.tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
-                    })
-                    .on_click(
-                        cx.listener(move |this, _, w, cx| this.navigate(path.clone(), w, cx)),
-                    ),
-            );
+            rail = self.branch(rail, label, path, icon, 0, &mut serial, c, cx);
         }
         div()
             .relative()
