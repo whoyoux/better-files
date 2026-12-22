@@ -153,7 +153,20 @@ On PRs run formatting, compilation, linting and a small set of behavior tests. A
 | 3 · Safe editing | Create, rename, clipboard, transfers, Trash, conflict handling and progress | Disposable operation scenarios pass on both systems, including cancellation |
 | 4 · Developer workflow | Terminal, editor, copy paths, session restore, watcher refresh, launch from shell, preferences, accessibility pass | A developer can use the app for a full project session with mouse or keyboard |
 | 5 · Release candidate | End-to-end install, signing, update, rollback, performance and release notes | Tag publishes only after both artifacts and recovery checks pass |
-| 6 · After feedback | Optional Git column, split panes, Quick Look, grid thumbnails, recursive search, Polish and Linux evaluation | Prioritize measured demand without slowing default browsing |
+| 6 · After feedback | Subfolder search shipped in 1.2.0. The rest is listed under Next features. Linux evaluation later | Prioritize measured demand without slowing default browsing |
+
+### Next features
+
+One commit per feature, in this order. None of them may slow down opening a folder.
+
+1. Preview with Space for images, text, code and PDF
+2. Thumbnails in the list, then a grid view
+3. Undo for deleted items, restoring them from the Trash or Recycle Bin
+4. Git status beside files, read in the background and only inside repositories
+5. Compress to ZIP and extract
+6. Search in file contents
+7. Split view with two independent panes
+8. Polish interface, once the wording settles
 
 Keep a single details view in v1. Keep density, default keyboard mappings and visibility of hidden items configurable so they do not block the first prototype.
 
