@@ -11,6 +11,23 @@ pub fn thumbnail(path: &Path, size: u32) -> anyhow::Result<Bitmap> {
     native::thumbnail(path, size)
 }
 
+/// False for files whose content would have to be downloaded first.
+pub fn is_local(path: &Path) -> bool {
+    let Ok(meta) = path.symlink_metadata() else {
+        return false;
+    };
+    #[cfg(target_os = "macos")]
+    {
+        const DATALESS: u32 = 0x4000_0000;
+        std::os::macos::fs::MetadataExt::st_flags(&meta) & DATALESS == 0
+    }
+    #[cfg(windows)]
+    {
+        const OFFLINE_OR_RECALL: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
+        std::os::windows::fs::MetadataExt::file_attributes(&meta) & OFFLINE_OR_RECALL == 0
+    }
+}
+
 /// One page and the number of pages. Pages start at 0.
 pub fn pdf_page(path: &Path, page: usize, size: (u32, u32)) -> anyhow::Result<(Bitmap, usize)> {
     native::pdf_page(path, page, size)

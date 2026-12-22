@@ -42,7 +42,7 @@ pub(super) struct Preview {
     serial: u64,
 }
 
-fn frame(bitmap: image::RgbaImage) -> Arc<RenderImage> {
+pub(super) fn frame(bitmap: image::RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(bitmap)]))
 }
 
@@ -87,7 +87,11 @@ fn text(mut bytes: Vec<u8>) -> Option<(String, bool)> {
     Some((short, cut))
 }
 
-fn svg(bytes: &[u8], room: (u32, u32), renderer: &SvgRenderer) -> Option<Arc<RenderImage>> {
+pub(super) fn svg(
+    bytes: &[u8],
+    room: (u32, u32),
+    renderer: &SvgRenderer,
+) -> Option<Arc<RenderImage>> {
     let natural = renderer.render_single_frame(bytes, 1.).ok()?.size(0);
     let [width, height] = [natural.width.0, natural.height.0].map(|side| side.max(1) as f32);
     let scale = (room.0 as f32 / width).min(room.1 as f32 / height);

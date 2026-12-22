@@ -57,6 +57,8 @@ impl Colors {
 }
 /// Room for the scrollbar, so it never covers the last column.
 const SCROLLBAR: f32 = 14.;
+/// Width shared by file icons and thumbnails, so names line up.
+const ICON: f32 = 26.;
 
 fn scrollbar<H: ScrollbarHandle + Clone>(id: &'static str, handle: &H, c: Colors) -> Div {
     div().absolute().inset_0().child(
@@ -159,71 +161,79 @@ impl Browser {
             .and_then(|parent| parent.strip_prefix(&tab.path).ok())
             .filter(|below| !below.as_os_str().is_empty())
             .map(|below| below.display().to_string());
-        let name = line()
-            .id(("drag", i))
-            .min_w_0()
-            .max_w_full()
-            .on_drag(
-                DraggedFiles(Default::default()),
-                move |drag, grab, _, cx| {
-                    let files = weak
-                        .update(cx, |this, _| {
-                            this.marquee = None;
-                            if this.tab().selected.contains(&origin) {
-                                this.selected_files()
-                            } else {
-                                vec![(origin.clone(), directory)]
-                            }
+        let name =
+            line()
+                .id(("drag", i))
+                .min_w_0()
+                .max_w_full()
+                .on_drag(
+                    DraggedFiles(Default::default()),
+                    move |drag, grab, _, cx| {
+                        let files = weak
+                            .update(cx, |this, _| {
+                                this.marquee = None;
+                                if this.tab().selected.contains(&origin) {
+                                    this.selected_files()
+                                } else {
+                                    vec![(origin.clone(), directory)]
+                                }
+                            })
+                            .unwrap_or_default();
+                        let count = files.len();
+                        let _ = drag.0.set(FileDragPaths::new(files));
+                        cx.new(|_| DragPreview {
+                            browser: weak.clone(),
+                            label: label.clone(),
+                            directory,
+                            count,
+                            grab,
                         })
-                        .unwrap_or_default();
-                    let count = files.len();
-                    let _ = drag.0.set(FileDragPaths::new(files));
-                    cx.new(|_| DragPreview {
-                        browser: weak.clone(),
-                        label: label.clone(),
-                        directory,
-                        count,
-                        grab,
-                    })
-                },
-            )
-            .external_drag_payload(|drag: &DraggedFiles, _, _| {
-                drag.0.get().cloned().map(ExternalDragPayload::Files)
-            })
-            .gap(px(10.))
-            .text_color(c.fg)
-            .when(entry.hidden, |s| s.text_color(c.low))
-            .child(if entry.directory {
-                folder().into_any_element()
-            } else {
-                let color = match entry.kind.as_str() {
-                    "RS" | "JS" | "TOML" => 0xe08e39,
-                    "MD" | "TXT" | "DOCX" => 0x438bed,
-                    "PNG" | "SVG" | "JPG" => 0x986cda,
-                    "JSON" | "YML" => 0x25a879,
-                    _ => 0x8394ae,
-                };
-                line()
-                    .w(px(19.))
-                    .justify_center()
-                    .child(Icon::new(I::FileText).size(px(17.)).text_color(rgb(color)))
-                    .into_any_element()
-            })
-            .child(div().truncate().child(entry.name.clone()))
-            .when_some(below, |s, below| {
-                s.child(
-                    div()
-                        .flex_1()
-                        .min_w(px(60.))
-                        .truncate()
-                        .text_size(px(12.))
-                        .text_color(c.low)
-                        .child(below),
+                    },
                 )
-            })
-            .when(entry.link, |s| {
-                s.child(Icon::new(I::ExternalLink).size(px(12.)))
-            });
+                .external_drag_payload(|drag: &DraggedFiles, _, _| {
+                    drag.0.get().cloned().map(ExternalDragPayload::Files)
+                })
+                .gap(px(7.))
+                .text_color(c.fg)
+                .when(entry.hidden, |s| s.text_color(c.low))
+                .child(line().w(px(ICON)).flex_shrink_0().justify_center().child(
+                    if entry.directory {
+                        folder().into_any_element()
+                    } else if let Some(image) = self.thumbs.borrow_mut().get(entry) {
+                        img(image)
+                            .max_w(px(ICON))
+                            .max_h(px(ICON))
+                            .rounded(px(2.))
+                            .into_any_element()
+                    } else {
+                        let color = match entry.kind.as_str() {
+                            "RS" | "JS" | "TOML" => 0xe08e39,
+                            "MD" | "TXT" | "DOCX" => 0x438bed,
+                            "PNG" | "SVG" | "JPG" => 0x986cda,
+                            "JSON" | "YML" => 0x25a879,
+                            _ => 0x8394ae,
+                        };
+                        Icon::new(I::FileText)
+                            .size(px(17.))
+                            .text_color(rgb(color))
+                            .into_any_element()
+                    },
+                ))
+                .child(div().truncate().child(entry.name.clone()))
+                .when_some(below, |s, below| {
+                    s.child(
+                        div()
+                            .flex_1()
+                            .min_w(px(60.))
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(c.low)
+                            .child(below),
+                    )
+                })
+                .when(entry.link, |s| {
+                    s.child(Icon::new(I::ExternalLink).size(px(12.)))
+                });
         let date = entry
             .modified
             .map(|m| {
@@ -642,6 +652,8 @@ impl Render for Browser {
         {
             self.cut = None;
         }
+        let side = (ICON * window.scale_factor()).round() as u32;
+        self.thumbs.get_mut().resize(side);
         let dark = Theme::global(cx).is_dark();
         let c = Colors::new(dark);
         let tab = self.tab();
@@ -754,9 +766,11 @@ impl Render for Browser {
                 "files",
                 count,
                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                    range
+                    let rows = range
                         .map(|i| this.row(i, c, cx).into_any_element())
-                        .collect()
+                        .collect();
+                    this.load_thumbs(cx);
+                    rows
                 }),
             )
             .track_scroll(&self.tabs[self.active].scroll)

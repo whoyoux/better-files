@@ -16,6 +16,7 @@ mod rename;
 mod search;
 mod settings;
 mod system;
+mod thumbs;
 mod transfer;
 mod tree;
 use commands::NameAction;
@@ -84,6 +85,7 @@ struct Browser {
     watcher: Option<watch::Watcher>,
     info: Option<info::Info>,
     preview: Option<preview::Preview>,
+    thumbs: std::cell::RefCell<thumbs::Thumbs>,
     tree: tree::Tree,
     widths: widths::Widths,
     /// Widths as drawn in the current window.
@@ -223,6 +225,7 @@ impl Browser {
             watcher: None,
             info: None,
             preview: None,
+            thumbs: Default::default(),
             tree: Default::default(),
             widths: saved.widths.unwrap_or(widths::DEFAULT),
             fitted: widths::DEFAULT,
