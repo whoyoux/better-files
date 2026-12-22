@@ -95,7 +95,7 @@ pub(super) fn folder() -> Div {
         )
         .child(div().h(px(12.)).rounded(px(2.)).bg(rgb(0xffc34f)))
 }
-fn tool(
+pub(super) fn tool(
     label: &'static str,
     icon: impl gpui_kit::component::IconNamed,
     c: Colors,
@@ -259,6 +259,9 @@ impl Browser {
                             Box::new(Reveal),
                         )
                         .separator()
+                        .menu("Open in Editor", Box::new(OpenEditor))
+                        .menu("Open in Terminal", Box::new(OpenTerminal))
+                        .separator()
                 } else {
                     menu
                 };
@@ -281,6 +284,8 @@ impl Browser {
                         },
                         Box::new(TrashItems),
                     )
+                    .separator()
+                    .menu("Properties", Box::new(ShowProperties))
             })
     }
 
@@ -698,8 +703,16 @@ impl Render for Browser {
         let details = div()
             .id("details")
             .track_focus(&self.focus)
-            .key_context("FileList")
+            // Shortcuts must not reach the list behind the Properties panel.
+            .when(self.info.is_none(), |s| s.key_context("FileList"))
             .on_action(cx.listener(|this, _: &OpenWith, _, cx| this.launch(system::open_with, cx)))
+            .on_action(cx.listener(|this, _: &OpenTerminal, _, cx| {
+                this.launch(system::open_in_terminal, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &OpenEditor, _, cx| this.launch(system::open_in_editor, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ShowProperties, _, cx| this.show_properties(cx)))
             .on_action(cx.listener(|this, _: &OpenItem, w, cx| this.open(w, cx)))
             .on_action(cx.listener(|this, _: &OpenTab, w, cx| {
                 if let Some(path) = this.tab().selected.first() {
@@ -767,8 +780,13 @@ impl Render for Browser {
                     .menu("Paste", Box::new(PasteItems))
                     .menu("Copy Folder Path", Box::new(CopyPath))
                     .separator()
+                    .menu("Open in Editor", Box::new(OpenEditor))
+                    .menu("Open in Terminal", Box::new(OpenTerminal))
+                    .separator()
                     .menu("Select All", Box::new(SelectItems))
                     .menu("Refresh", Box::new(Reload))
+                    .separator()
+                    .menu("Properties", Box::new(ShowProperties))
             });
         let marked = self.marked_count();
         let status = self
@@ -801,6 +819,7 @@ impl Render for Browser {
                     cx.notify();
                 }
             }))
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -838,6 +857,12 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &NewTab, w, cx| this.new_tab(w, cx)))
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab(this.active, w, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
+                if this.info.is_some() {
+                    if event.keystroke.key == "escape" {
+                        this.close_properties(w, cx);
+                    }
+                    return;
+                }
                 if event.keystroke.key == "escape" {
                     if cx.stop_active_drag(w) {
                         cx.notify();
@@ -982,6 +1007,11 @@ impl Render for Browser {
                             .truncate()
                             .child(tab.path.to_string_lossy().to_string()),
                     ),
+            )
+            .children(
+                self.info
+                    .as_ref()
+                    .map(|info| self.properties_panel(info, c, cx)),
             )
     }
 }

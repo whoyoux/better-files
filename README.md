@@ -19,7 +19,7 @@ Browse local folders, open files in their default apps, filter the current direc
 
 On Windows, **Drives** lists drive letters, including mapped network drives, and volumes mounted in folders. The list refreshes in the background while the window is active. Press **F5** to refresh drive names and paths immediately.
 
-Right-click an item to open it, choose an application, reveal it in Finder or Explorer, copy, cut, rename or move it to the system Trash. Right-click empty space to create a folder or file, paste, or refresh. Command-click on Mac or Control-click on Windows toggles items. Shift-click or Shift+Arrow selects a range.
+Right-click an item to open it, choose an application, open it in your editor or terminal, see its properties, reveal it in Finder or Explorer, copy, cut, rename or move it to the system Trash. Right-click empty space to create a folder or file, paste, or refresh. Command-click on Mac or Control-click on Windows toggles items. Shift-click or Shift+Arrow selects a range.
 
 - Drag from empty space or the blank part of a row to select a range. Hold Command on Mac or Ctrl on Windows to add to the selection. Move to the top or bottom edge to scroll. Escape cancels the gesture.
 - Drag a name or icon onto a folder, tab, sidebar location or breadcrumb to move. Hold Option on Mac or Ctrl on Windows to copy. A label by the pointer names the destination and says whether the drop moves or copies. Only the receiving folder is outlined, and the status bar confirms where the items went. Escape cancels. Incoming files from other apps are copied. macOS also supports dragging files out of the window.
@@ -52,6 +52,9 @@ Use arrows to select, Enter or double-click to open, Backspace to go up and Esca
 | Select all visible items | ⌘A | Ctrl+A | `files.select_all` |
 | Copy / cut / paste | ⌘C / ⌘X / ⌘V | Ctrl+C / Ctrl+X / Ctrl+V | `files.copy`, `files.cut`, `files.paste` |
 | Undo a move, rename, copy or new item | ⌘Z | Ctrl+Z | `files.undo` |
+| Open in terminal | ⌘⌥T | Ctrl+Alt+T | `files.terminal` |
+| Open in editor | ⌘E | Ctrl+E | `files.editor` |
+| Properties | ⌘I | Alt+Enter | `files.properties` |
 | Edit path | ⌘L | Ctrl+L | `address` |
 | Filter this folder | ⌘F | Ctrl+F | `filter` |
 | New tab | ⌘T | Ctrl+T | `new_tab` |
@@ -68,6 +71,12 @@ Create `keys.json` in the settings folder and restart to apply overrides. Use GP
 
 ```json
 { "refresh": "f6", "back": "alt-left" }
+```
+
+Open in Terminal starts Terminal on macOS and Windows Terminal or PowerShell on Windows. Open in Editor uses the first installed of Visual Studio Code, Cursor, Zed and, on macOS, Sublime Text. To choose others, create `tools.json` in the same folder with app names on macOS or executable paths on Windows.
+
+```json
+{ "terminal": "Ghostty", "editor": "Zed" }
 ```
 
 - macOS uses `~/Library/Application Support/dev.whxx.betterfiles/`.

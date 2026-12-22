@@ -12,6 +12,9 @@ actions!(
         OpenItem,
         OpenTab,
         Reveal,
+        OpenTerminal,
+        OpenEditor,
+        ShowProperties,
         PasteInto,
         TrashItems,
         CopyItems,
@@ -84,6 +87,19 @@ pub fn bind(cx: &mut App) {
     bind("files.copy", "cmd-c", "ctrl-c", Box::new(CopyItems));
     bind("files.paste", "cmd-v", "ctrl-v", Box::new(PasteItems));
     bind("files.cut", "cmd-x", "ctrl-x", Box::new(CutItems));
+    bind(
+        "files.terminal",
+        "cmd-alt-t",
+        "ctrl-alt-t",
+        Box::new(OpenTerminal),
+    );
+    bind("files.editor", "cmd-e", "ctrl-e", Box::new(OpenEditor));
+    bind(
+        "files.properties",
+        "cmd-i",
+        "alt-enter",
+        Box::new(ShowProperties),
+    );
     bind("files.undo", "cmd-z", "ctrl-z", Box::new(UndoItems));
     bind("files.new", "cmd-n", "ctrl-n", Box::new(NewFile));
     bind("address", "cmd-l", "ctrl-l", Box::new(Address));
