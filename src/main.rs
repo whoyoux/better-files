@@ -5,6 +5,7 @@ mod dragging;
 #[cfg(windows)]
 mod drives;
 mod files;
+mod icons;
 mod info;
 mod jobs;
 mod marquee;
@@ -733,7 +734,7 @@ fn main() {
         paths.push(std::env::home_dir().expect("No home directory"));
     }
     gpui_kit::application()
-        .with_assets(assets::Assets)
+        .with_assets(icons::Icons)
         .run(move |cx| {
             gpui_kit::init(cx);
             settings::bind(cx);
