@@ -4,7 +4,12 @@ use dragging::{DragPreview, DraggedFiles};
 use files::Column;
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::{
-    component::{Icon, IconName as I, Sizable, input::Input, tooltip::Tooltip},
+    component::{
+        Icon, IconName as I, Sizable,
+        input::Input,
+        scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode},
+        tooltip::Tooltip,
+    },
     prelude::FluentBuilder,
 };
 
@@ -49,6 +54,28 @@ impl Colors {
         }
     }
 }
+/// Room for the scrollbar, so it never covers the last column.
+const SCROLLBAR: f32 = 14.;
+
+fn scrollbar<H: ScrollbarHandle + Clone>(id: &'static str, handle: &H, c: Colors) -> Div {
+    div().absolute().inset_0().child(
+        Scrollbar::vertical(handle)
+            .id(id)
+            .mode(ScrollbarMode::Always)
+            .styles(|s| {
+                s.track(|t| t.bg(c.rail.into()).width(px(SCROLLBAR)))
+                    .thumb(|t| {
+                        t.bg(c.low.alpha(0.55))
+                            .width(px(8.))
+                            .inset(px(3.))
+                            .radius(px(4.))
+                    })
+                    .thumb_hover(|t| t.bg(c.low.alpha(0.8)).inset(px(3.)).radius(px(4.)))
+                    .thumb_active(|t| t.bg(c.low).inset(px(3.)).radius(px(4.)))
+            }),
+    )
+}
+
 pub(super) fn line() -> Div {
     div().flex().items_center()
 }
@@ -171,6 +198,7 @@ impl Browser {
             .when(directory, |row| self.drop_target(row, path.clone(), c, cx))
             .w_full()
             .h(px(marquee::ROW_HEIGHT))
+            .pr(px(SCROLLBAR))
             .border_b_1()
             .border_color(c.rule)
             .text_color(c.low)
@@ -270,13 +298,12 @@ impl Browser {
         let mut rail = div()
             .id("sidebar")
             .overflow_y_scroll()
-            .w(px(182.))
-            .h_full()
-            .flex_shrink_0()
-            .bg(c.rail)
-            .border_r_1()
-            .border_color(c.line)
+            .track_scroll(&self.sidebar)
+            .size_full()
             .p(px(8.))
+            .when(self.sidebar.max_offset().y > px(0.), |s| {
+                s.pr(px(SCROLLBAR + 2.))
+            })
             .child(title("FAVORITES"));
         for (i, (label, path)) in self.favorites.iter().chain(&self.locations).enumerate() {
             if i == self.favorites.len() {
@@ -318,7 +345,16 @@ impl Browser {
                     ),
             );
         }
-        rail
+        div()
+            .relative()
+            .w(px(182.))
+            .h_full()
+            .flex_shrink_0()
+            .bg(c.rail)
+            .border_r_1()
+            .border_color(c.line)
+            .child(rail)
+            .child(scrollbar("sidebar-scrollbar", &self.sidebar, c))
     }
     fn name_bar(&self, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
         line()
@@ -571,6 +607,7 @@ impl Render for Browser {
             .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .h(px(32.))
+            .pr(px(SCROLLBAR))
             .flex_shrink_0()
             .bg(c.rail)
             .text_color(c.low)
@@ -651,7 +688,12 @@ impl Render for Browser {
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, cx.listener(Self::start_marquee))
             .child(content)
-            .child(Self::marquee_overlay(rectangle, c.ink, cx));
+            .child(Self::marquee_overlay(rectangle, c.ink, cx))
+            .child(scrollbar(
+                "files-scrollbar",
+                &self.tabs[self.active].scroll,
+                c,
+            ));
         let list_focus = self.focus.clone();
         let details = div()
             .id("details")
