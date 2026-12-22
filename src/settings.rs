@@ -15,6 +15,7 @@ actions!(
         OpenTerminal,
         OpenEditor,
         ShowProperties,
+        MeasureFolders,
         PreviewItem,
         CompressItems,
         ConvertItems,

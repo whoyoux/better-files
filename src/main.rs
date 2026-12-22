@@ -23,6 +23,7 @@ mod properties;
 mod rename;
 mod search;
 mod settings;
+mod sizes;
 mod system;
 mod thumbs;
 mod transfer;
@@ -577,6 +578,11 @@ impl Browser {
         t.visible.clear();
         t.query.clear();
         t.search = None;
+        if let Some(sizes) = t.sizes.take()
+            && t.column == files::Column::Size
+        {
+            (t.column, t.descending) = sizes.before;
+        }
         self.tabs[self.active].scroll = UniformListScrollHandle::new();
         self.reset_view(window, cx);
         self.reload(cx);

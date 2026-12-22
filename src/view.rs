@@ -423,6 +423,8 @@ impl Browser {
     ) -> impl IntoElement + use<> {
         let tab = &self.tabs[at].tab;
         let entry = tab.row(i);
+        let sizes = tab.sizes.as_ref();
+        let partial = sizes.is_some_and(|sizes| sizes.partial.contains(&entry.path));
         // Where a result lives, relative to the open folder.
         let below = entry
             .path
@@ -504,8 +506,12 @@ impl Browser {
                     .child(div().truncate().child(lang::t(&entry.kind).to_owned())),
             )
             .child(
-                cell(Column::Size, self.fitted)
-                    .child(entry.size.map(files::bytes).unwrap_or("—".into())),
+                cell(Column::Size, self.fitted).child(match entry.size.map(files::bytes) {
+                    // Not everything inside could be read.
+                    Some(size) if partial => format!("≥ {size}"),
+                    Some(size) => size,
+                    None => "—".into(),
+                }),
             );
         self.item(at, i, row, c, cx)
     }
@@ -919,6 +925,11 @@ impl Browser {
                         Box::new(SelectItems),
                     )
                     .menu_with_icon(tr!("Refresh"), glyph(L::RefreshCw, c), Box::new(Reload))
+                    .menu_with_icon(
+                        tr!("Calculate Folder Sizes"),
+                        glyph(L::ChartPie, c),
+                        Box::new(MeasureFolders),
+                    )
                     .separator()
                     .menu_with_icon(
                         tr!("Properties"),
@@ -1200,6 +1211,7 @@ impl Render for Browser {
             .on_action(
                 cx.listener(|this, _: &OpenEditor, _, cx| this.launch(system::open_in_editor, cx)),
             )
+            .on_action(cx.listener(|this, _: &MeasureFolders, _, cx| this.measure_folders(cx)))
             .on_action(cx.listener(|this, _: &ShowProperties, _, cx| this.show_properties(cx)))
             .on_action(cx.listener(|this, _: &OpenItem, w, cx| this.open(w, cx)))
             .on_action(cx.listener(|this, _: &ShowInFolder, w, cx| this.show_in_folder(w, cx)))
@@ -1263,6 +1275,15 @@ impl Render for Browser {
                 }];
                 if tab.loading {
                     parts.push(tr!("Loading…").into());
+                }
+                if let Some(sizes) = &tab.sizes {
+                    parts.push(if sizes.running {
+                        let done = sizes.found.len();
+                        tr!("Measuring folders, {} of {}", done, sizes.total)
+                    } else {
+                        let sizes = tab.rows().iter().filter_map(|entry| entry.size);
+                        tr!("{} in total", files::bytes(sizes.sum()))
+                    });
                 }
                 if marked > 0 {
                     parts.push(tr!("{} selected", marked));

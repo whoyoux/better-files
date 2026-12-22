@@ -189,6 +189,8 @@ pub struct Tab {
     pub query: String,
     pub scope: Scope,
     pub search: Option<Search>,
+    /// Sizes of folders, if they have been asked for.
+    pub sizes: Option<crate::sizes::Sizes>,
     pub column: Column,
     pub descending: bool,
     pub loading: bool,
@@ -215,6 +217,7 @@ impl Tab {
             query: String::new(),
             scope: Scope::Folder,
             search: None,
+            sizes: None,
             column: Column::Name,
             descending: false,
             loading: true,
@@ -230,6 +233,15 @@ impl Tab {
         rows(&self.search, &self.entries)
     }
     pub fn rebuild(&mut self, hidden: bool) {
+        if let Some(sizes) = &self.sizes {
+            let rows = match &mut self.search {
+                Some(search) => &mut search.results,
+                None => &mut self.entries,
+            };
+            for entry in rows.iter_mut().filter(|entry| entry.directory) {
+                entry.size = sizes.found.get(&entry.path).copied();
+            }
+        }
         let q = self.query.to_lowercase();
         // A result found by its contents can have any name.
         let named = self.search.is_none() || self.scope != Scope::Contents;
@@ -242,10 +254,12 @@ impl Tab {
             .collect();
         if self.column != Column::Name || self.descending {
             let rows = rows(&self.search, &self.entries);
+            // Folders with a known size stand among the files.
+            let mixed = self.column == Column::Size && self.sizes.is_some();
             self.visible.sort_unstable_by(|&i, &j| {
                 let (a, b) = (&rows[i], &rows[j]);
-                b.directory
-                    .cmp(&a.directory)
+                (b.directory && !mixed)
+                    .cmp(&(a.directory && !mixed))
                     .then_with(|| {
                         let order = match self.column {
                             Column::Name => i.cmp(&j),

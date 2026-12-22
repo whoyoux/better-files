@@ -152,7 +152,7 @@ On PRs run formatting, compilation, linting and a small set of behavior tests. A
 | 3 · Safe editing | Create, rename, clipboard, transfers, Trash, conflict handling and progress | Disposable operation scenarios pass, including cancellation |
 | 4 · Developer workflow | Terminal, editor, copy paths, session restore, watcher refresh, launch from shell, preferences, accessibility pass | A developer can use the app for a full project session with mouse or keyboard |
 | 5 · Release candidate | End-to-end install, signing, update, rollback, performance and release notes | Tag publishes only after artifact and recovery checks pass |
-| 6 · After feedback | Subfolder search shipped in 1.2.0. Preview, thumbnails, grid, undo of deletion, Git status, ZIP, search in files, two panes and Polish shipped in 1.3.0. Converting photos and videos shipped in 1.4.0. Linux evaluation later | Prioritize measured demand without slowing default browsing |
+| 6 · After feedback | Subfolder search shipped in 1.2.0. Preview, thumbnails, grid, undo of deletion, Git status, ZIP, search in files, two panes and Polish shipped in 1.3.0. Converting photos and videos shipped in 1.4.0. Chosen favorites, going to recent folders, reopening tabs, ejecting disks, renaming several items and folder sizes are ready for 1.5.0. Linux evaluation later | Prioritize measured demand without slowing default browsing |
 
 Keep a single details view in v1. Keep density, default keyboard mappings and visibility of hidden items configurable so they do not block the first prototype.
 

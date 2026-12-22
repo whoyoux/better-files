@@ -2,7 +2,10 @@ use chrono::{DateTime, Datelike, Local};
 use std::{
     fs::Metadata,
     path::PathBuf,
-    sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+    },
     time::SystemTime,
 };
 
@@ -18,7 +21,7 @@ pub struct Totals {
     /// Folders found inside the given paths, not the paths themselves.
     pub folders: AtomicU64,
     pub unreadable: AtomicU64,
-    pub cancel: AtomicBool,
+    pub cancel: Arc<AtomicBool>,
 }
 
 fn date(time: std::io::Result<SystemTime>) -> String {
@@ -152,6 +155,10 @@ pub fn measure(paths: &[PathBuf], totals: &Totals) {
                 continue;
             };
             if meta.is_dir() && !meta.file_type().is_symlink() {
+                // The same files again: the system shows this disk at "/".
+                if entry.path() == std::path::Path::new("/System/Volumes") {
+                    continue;
+                }
                 totals.folders.fetch_add(1, Relaxed);
                 stack.push(entry.path());
             } else {

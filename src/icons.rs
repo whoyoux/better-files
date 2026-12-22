@@ -10,6 +10,7 @@ icon_assets!(
     Extra,
     [
         AppWindow,
+        ChartPie,
         ClipboardPaste,
         CodeXml,
         Columns2,
