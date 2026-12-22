@@ -711,9 +711,9 @@ impl Render for Browser {
                     cx.reveal_path(path);
                 }
             }))
-            .on_action(cx.listener(|this, _: &PasteInto, _, cx| {
+            .on_action(cx.listener(|this, _: &PasteInto, w, cx| {
                 if let Some(path) = this.tab().selected.first() {
-                    this.paste(path.clone(), cx);
+                    this.paste(path.clone(), w, cx);
                 }
             }))
             .on_action(
@@ -721,7 +721,9 @@ impl Render for Browser {
             )
             .on_action(cx.listener(|this, _: &CutItems, _w, cx| this.copy_items(true, cx)))
             .on_action(
-                cx.listener(|this, _: &PasteItems, _w, cx| this.paste(this.tab().path.clone(), cx)),
+                cx.listener(|this, _: &PasteItems, w, cx| {
+                    this.paste(this.tab().path.clone(), w, cx)
+                }),
             )
             .on_action(cx.listener(|this, _: &CopyItems, _w, cx| this.copy_items(false, cx)))
             .on_action(cx.listener(|this, _: &TrashItems, w, cx| this.trash(w, cx)))
@@ -938,7 +940,32 @@ impl Render for Browser {
                         },
                     )
                     .when_some(self.transfer.clone(), |s, control| {
-                        s.child(
+                        s.when_some(control.fraction(), |s, fraction| {
+                            let [copied, total] = [&control.copied, &control.total]
+                                .map(|n| files::bytes(n.load(Ordering::Relaxed)));
+                            s.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .w(px(140.))
+                                    .h(px(6.))
+                                    .rounded_full()
+                                    .bg(c.line)
+                                    .child(
+                                        div()
+                                            .h_full()
+                                            .rounded_full()
+                                            .bg(c.ink)
+                                            .w(relative(fraction)),
+                                    ),
+                            )
+                            .child(
+                                div().flex_shrink_0().child(format!(
+                                    "{:.0}% · {copied} of {total}",
+                                    fraction * 100.
+                                )),
+                            )
+                        })
+                        .child(
                             line()
                                 .id("cancel-transfer")
                                 .text_color(c.ink)

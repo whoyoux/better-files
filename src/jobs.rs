@@ -56,7 +56,7 @@ fn describe(done: &[(PathBuf, PathBuf)]) -> String {
     }
 }
 
-fn parents<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<PathBuf> {
+pub(super) fn parents<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<PathBuf> {
     let set: std::collections::BTreeSet<_> =
         paths.into_iter().filter_map(|path| path.parent()).collect();
     set.into_iter().map(Path::to_owned).collect()
@@ -88,21 +88,46 @@ impl Browser {
             });
         })
         .detach();
+        if self.transfer.is_some() {
+            cx.spawn(async move |weak, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(100))
+                        .await;
+                    let running = weak.update(cx, |this, cx| {
+                        cx.notify();
+                        this.transfer.is_some()
+                    });
+                    if !running.unwrap_or(false) {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
         cx.notify();
     }
 
     fn finish_job(&mut self, job: Job, report: Report, generation: u64, cx: &mut Context<Self>) {
         self.busy = false;
         self.transfer = None;
-        let Report { done, error } = report;
+        let Report {
+            done,
+            skipped,
+            error,
+        } = report;
         self.message = match &error {
             Some(error) if done.is_empty() => Some(format!("{error:#}")),
             Some(error) => Some(format!("{} done · {error:#}", describe(&done))),
-            None if done.is_empty() => None,
-            None => job
-                .done
-                .as_ref()
-                .map(|text| format!("{} · {text}", describe(&done))),
+            None if done.is_empty() => (skipped > 0).then(|| format!("Skipped {skipped}")),
+            None => job.done.as_ref().map(|text| {
+                let skipped = if skipped > 0 {
+                    format!(" · Skipped {skipped}")
+                } else {
+                    String::new()
+                };
+                format!("{} · {text}{skipped}", describe(&done))
+            }),
         };
 
         let undo = match job.undoing {
@@ -206,6 +231,7 @@ impl Browser {
                         .filter(|path| error.is_none() || path.symlink_metadata().is_err())
                         .map(|path| (path.clone(), path))
                         .collect(),
+                    skipped: 0,
                     error,
                 }
             },

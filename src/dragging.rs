@@ -129,13 +129,13 @@ impl Browser {
                 let paths: BTreeSet<_> = files.entries().iter().map(|(p, _)| p.clone()).collect();
                 let copy = copying(w);
                 if accepts(&paths, &path, copy) {
-                    this.transfer(paths.into_iter().collect(), path.clone(), !copy, cx);
+                    this.transfer(paths.into_iter().collect(), path.clone(), !copy, w, cx);
                 }
             }))
-            .on_drop(cx.listener(move |this, files: &ExternalPaths, _, cx| {
+            .on_drop(cx.listener(move |this, files: &ExternalPaths, w, cx| {
                 cx.stop_propagation();
                 this.drag = None;
-                this.transfer(files.paths().to_vec(), incoming.clone(), false, cx);
+                this.transfer(files.paths().to_vec(), incoming.clone(), false, w, cx);
             }))
     }
 }

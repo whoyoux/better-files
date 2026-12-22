@@ -1,12 +1,52 @@
 use super::*;
 use jobs::{Job, Kind};
 use std::path::Path;
-use transfer::Report;
+use transfer::{Conflict, Report};
 
 pub(super) enum NameAction {
     File,
     Folder,
     Rename(PathBuf),
+}
+
+fn ask_about_conflicts(
+    found: &[PathBuf],
+    paths: &[PathBuf],
+    destination: &Path,
+    w: &mut Window,
+    cx: &mut Context<Browser>,
+) -> impl Future<Output = Option<usize>> + use<> {
+    let name = |path: &Path| {
+        path.file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    };
+    let folder = name(destination);
+    let title = match found {
+        [item] => format!("“{}” already exists in {folder}", name(item)),
+        _ => format!(
+            "{} of {} items already exist in {folder}",
+            found.len(),
+            paths.len()
+        ),
+    };
+    let bin = if cfg!(windows) {
+        "Recycle Bin"
+    } else {
+        "Trash"
+    };
+    let detail = format!(
+        "Keep Both adds a number to the new name. Replace moves the existing item to the {bin}. Folders are replaced whole, not merged."
+    );
+    let answer = w.prompt(
+        PromptLevel::Warning,
+        &title,
+        Some(&detail),
+        &["Keep Both", "Replace", "Skip", "Cancel"],
+        cx,
+    );
+    async move { answer.await.ok() }
 }
 
 impl Browser {
@@ -39,7 +79,7 @@ impl Browser {
         });
         cx.notify();
     }
-    pub(super) fn paste(&mut self, destination: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn paste(&mut self, destination: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         let sequence = clipboard::sequence();
         match clipboard::read() {
             Ok(paths) if paths.is_empty() => {
@@ -54,10 +94,7 @@ impl Browser {
                         && files.len() == paths.len()
                         && paths.iter().all(|p| files.contains(p))
                 });
-                if !self.busy && !self.restarting {
-                    self.cut = None;
-                    self.transfer(paths, destination, moving, cx);
-                }
+                self.transfer(paths, destination, moving, w, cx);
             }
             Err(e) => self.message = Some(e.to_string()),
         }
@@ -68,12 +105,73 @@ impl Browser {
         paths: Vec<PathBuf>,
         destination: PathBuf,
         moving: bool,
+        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.busy || self.restarting || paths.is_empty() {
             return;
         }
-        let folders = vec![destination.clone()];
+        // Hold the slot while checking names and waiting for an answer.
+        self.busy = true;
+        let check = cx.background_executor().spawn({
+            let (paths, destination) = (paths.clone(), destination.clone());
+            async move { transfer::conflicts(&paths, &destination) }
+        });
+        cx.spawn_in(w, async move |weak, cx| {
+            let found = check.await;
+            let choice = match &found {
+                Ok(found) if !found.is_empty() => {
+                    let answer = weak.update_in(cx, |_, w, cx| {
+                        ask_about_conflicts(found, &paths, &destination, w, cx)
+                    });
+                    match answer {
+                        Ok(answer) => match answer.await {
+                            Some(0) => Some(Conflict::KeepBoth),
+                            Some(1) => Some(Conflict::Replace),
+                            Some(2) => Some(Conflict::Skip),
+                            _ => None,
+                        },
+                        Err(_) => None,
+                    }
+                }
+                _ => Some(Conflict::Stop),
+            };
+            let _ = weak.update(cx, |this, cx| {
+                this.busy = false;
+                match (found, choice) {
+                    (Err(error), _) => this.message = Some(format!("{error:#}")),
+                    (_, None) => {}
+                    (Ok(_), Some(conflict)) => {
+                        this.start_transfer(paths, destination, moving, conflict, cx)
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn start_transfer(
+        &mut self,
+        paths: Vec<PathBuf>,
+        destination: PathBuf,
+        moving: bool,
+        conflict: Conflict,
+        cx: &mut Context<Self>,
+    ) {
+        if moving
+            && self
+                .cut
+                .as_ref()
+                .is_some_and(|(_, cut)| paths.iter().all(|path| cut.contains(path)))
+        {
+            self.cut = None;
+        }
+        let mut folders = vec![destination.clone()];
+        if moving {
+            // A move that fails halfway can still have changed the source folder.
+            folders.extend(jobs::parents(paths.iter().map(PathBuf::as_path)));
+        }
         self.run_job(
             Job {
                 label: if moving { "Moving…" } else { "Copying…" },
@@ -87,7 +185,7 @@ impl Browser {
                 undoing: None,
             },
             Arc::default(),
-            move |control| transfer::transfer(&paths, &destination, moving, control),
+            move |control| transfer::transfer(&paths, &destination, moving, conflict, control),
             cx,
         );
     }

@@ -23,8 +23,9 @@ Right-click an item to open it, choose an application, reveal it in Finder or Ex
 
 - Drag from empty space or the blank part of a row to select a range. Hold Command on Mac or Ctrl on Windows to add to the selection. Move to the top or bottom edge to scroll. Escape cancels the gesture.
 - Drag a name or icon onto a folder, tab, sidebar location or breadcrumb to move. Hold Option on Mac or Ctrl on Windows to copy. A label by the pointer names the destination and says whether the drop moves or copies. Only the receiving folder is outlined, and the status bar confirms where the items went. Escape cancels. Incoming files from other apps are copied. macOS also supports dragging files out of the window.
-- Cut applies within Better Files while the clipboard remains unchanged. Press Escape to cancel a cut. Across volumes, copy first and verify the result before trashing the originals.
-- Existing files are never replaced. A same-folder copy gets a new name. Cancel stops a transfer between files. Completed items remain in place.
+- Cut applies within Better Files while the clipboard remains unchanged. Press Escape to cancel a cut.
+- If a name is taken, choose Keep Both, Replace or Skip. Replace moves the existing item to the system Trash. Folders are replaced whole, not merged. A same-folder copy gets a new name.
+- Moving to another volume copies the item, checks the copy, then removes the original. The status bar shows progress for anything that has to be copied. Cancel stops it, even partway through a large file. Completed items remain in place.
 - Undo puts moved and renamed items back, and sends copies and new items to the system Trash. It covers the last 50 actions since launch and never replaces a newer file. Restore deleted items from the Trash itself.
 - File operations refresh affected tabs. Refresh manually after external changes. Recursive search and live watching are still planned.
 
