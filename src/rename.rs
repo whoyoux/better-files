@@ -5,9 +5,9 @@ use std::{io, path::Path};
 /// creates a file or dangling link there after the UI checked the name.
 pub fn rename(source: &Path, destination: &Path) -> Result<()> {
     try_rename(source, destination).map_err(|error| match error.kind() {
-        io::ErrorKind::AlreadyExists => anyhow!("{} already exists", destination.display()),
+        io::ErrorKind::AlreadyExists => anyhow!(tr!("{} already exists", destination.display())),
         io::ErrorKind::CrossesDevices => {
-            anyhow!("Cannot move between volumes. Copy the item first.")
+            anyhow!(tr!("Cannot move between volumes. Copy the item first."))
         }
         _ => error.into(),
     })

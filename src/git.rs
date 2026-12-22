@@ -156,7 +156,7 @@ fn branch(line: &str) -> String {
     let (names, counts) = line.split_once(" [").unwrap_or((line, ""));
     let mut label = names.split("...").next().unwrap_or(names).to_owned();
     if label == "HEAD (no branch)" {
-        label = "Detached HEAD".into();
+        label = tr!("Detached HEAD").into();
     }
     for part in counts.trim_end_matches(']').split(", ") {
         if let Some(n) = part.strip_prefix("ahead ") {

@@ -160,10 +160,10 @@ impl Render for DragPreview {
             .read_with(cx, |b, _| (b.landing.clone(), b.busy))
             .unwrap_or_default();
         let hint = match &landing {
-            Some(path) if copying(w) => format!("Copy to {}", folder_name(path)),
-            Some(path) => format!("Move to {}", folder_name(path)),
-            None if busy => "Wait for the current operation".into(),
-            None => "Drop on a folder".into(),
+            Some(path) if copying(w) => tr!("Copy to {}", folder_name(path)),
+            Some(path) => tr!("Move to {}", folder_name(path)),
+            None if busy => tr!("Wait for the current operation").into(),
+            None => tr!("Drop on a folder").into(),
         };
         // Stay clear of the name under the pointer, and inside the window.
         let (mouse, view) = (w.mouse_position(), w.viewport_size());
@@ -220,7 +220,7 @@ impl Render for DragPreview {
                         div()
                             .min_w_0()
                             .child(div().truncate().child(if self.count > 1 {
-                                format!("{} items", self.count)
+                                lang::count(self.count as u64, lang::Noun::Item)
                             } else {
                                 self.label.clone()
                             }))

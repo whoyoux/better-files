@@ -17,12 +17,17 @@ fn ask_about_shared_name(
     let name = found.shared.as_ref().and_then(|path| path.file_name());
     let answer = w.prompt(
         PromptLevel::Warning,
-        &format!(
+        &tr!(
             "Several items are named “{}”",
             name.unwrap_or_default().to_string_lossy()
         ),
-        Some("Keep Both adds numbers to repeated names and to names the folder already has."),
-        &["Keep Both", "Cancel"],
+        Some(tr!(
+            "Keep Both adds numbers to repeated names and to names the folder already has."
+        )),
+        &[
+            PromptButton::new(tr!("Keep Both")),
+            PromptButton::cancel(tr!("Cancel")),
+        ],
         cx,
     );
     async move { answer.await.ok() }
@@ -43,11 +48,12 @@ fn ask_about_conflicts(
     };
     let folder = name(destination);
     let title = match found {
-        [item] => format!("“{}” already exists in {folder}", name(item)),
-        _ => format!(
-            "{} of {} items already exist in {folder}",
+        [item] => tr!("“{}” already exists in {}", name(item), folder),
+        _ => tr!(
+            "{} of {} items already exist in {}",
             found.len(),
-            paths.len()
+            paths.len(),
+            folder
         ),
     };
     let bin = if cfg!(windows) {
@@ -55,14 +61,20 @@ fn ask_about_conflicts(
     } else {
         "Trash"
     };
-    let detail = format!(
-        "Keep Both adds a number to the new name. Replace moves the existing item to the {bin}. Folders are replaced whole, not merged."
+    let detail = tr!(
+        "Keep Both adds a number to the new name. Replace moves the existing item to the {}. Folders are replaced whole, not merged.",
+        bin
     );
     let answer = w.prompt(
         PromptLevel::Warning,
         &title,
         Some(&detail),
-        &["Keep Both", "Replace", "Skip", "Cancel"],
+        &[
+            PromptButton::new(tr!("Keep Both")),
+            PromptButton::new(tr!("Replace")),
+            PromptButton::new(tr!("Skip")),
+            PromptButton::cancel(tr!("Cancel")),
+        ],
         cx,
     );
     async move { answer.await.ok() }
@@ -88,12 +100,12 @@ impl Browser {
                 let seq = clipboard::sequence();
                 if seq != 0 {
                     self.cut = Some((seq, self.tab().selected.clone()));
-                    format!("Cut {} · Paste to move", files.len())
+                    tr!("Cut {} · Paste to move", files.len())
                 } else {
-                    "Could not track clipboard · Copied instead".into()
+                    tr!("Could not track clipboard · Copied instead").into()
                 }
             }
-            Ok(()) => format!("Copied {} to clipboard", files.len()),
+            Ok(()) => tr!("Copied {} to clipboard", files.len()),
             Err(e) => e.to_string(),
         });
         cx.notify();
@@ -102,10 +114,10 @@ impl Browser {
         let sequence = clipboard::sequence();
         match clipboard::read() {
             Ok(paths) if paths.is_empty() => {
-                self.message = Some("No files on the clipboard".into())
+                self.message = Some(tr!("No files on the clipboard").into())
             }
             Ok(_) if sequence != clipboard::sequence() => {
-                self.message = Some("Clipboard changed, paste again".into())
+                self.message = Some(tr!("Clipboard changed, paste again").into())
             }
             Ok(paths) => {
                 let moving = self.cut.as_ref().is_some_and(|(seq, files)| {
@@ -200,12 +212,16 @@ impl Browser {
         }
         self.run_job(
             Job {
-                label: if moving { "Moving…" } else { "Copying…" },
-                done: Some(format!(
-                    "{} to {}",
-                    if moving { "Moved" } else { "Copied" },
-                    destination.display()
-                )),
+                label: if moving {
+                    tr!("Moving…")
+                } else {
+                    tr!("Copying…")
+                },
+                done: Some(if moving {
+                    tr!("Moved to {}", destination.display())
+                } else {
+                    tr!("Copied to {}", destination.display())
+                }),
                 kind: if moving { Kind::Move } else { Kind::Copy },
                 folders,
                 undoing: None,
@@ -219,7 +235,13 @@ impl Browser {
     pub(super) fn compress(&mut self, cx: &mut Context<Self>) {
         let paths: Vec<_> = self.tab().selected.iter().cloned().collect();
         if !paths.is_empty() {
-            self.run_archive("Compressing…", "Created", paths, archive::compress, cx);
+            self.run_archive(
+                tr!("Compressing…"),
+                tr!("Created"),
+                paths,
+                archive::compress,
+                cx,
+            );
         }
     }
 
@@ -229,7 +251,7 @@ impl Browser {
         };
         let task =
             |paths: &[PathBuf], control: &transfer::Control| archive::extract(&paths[0], control);
-        self.run_archive("Extracting…", "Extracted", vec![path], task, cx);
+        self.run_archive(tr!("Extracting…"), tr!("Extracted"), vec![path], task, cx);
     }
 
     fn run_archive(
@@ -264,7 +286,7 @@ impl Browser {
             return;
         }
         let items = if selection.len() == 1 {
-            format!(
+            tr!(
                 "“{}”",
                 selection
                     .first()
@@ -274,26 +296,30 @@ impl Browser {
                     .to_string_lossy()
             )
         } else {
-            format!("{} items", selection.len())
+            lang::count(selection.len() as u64, lang::Noun::Item)
         };
-        let bin = if cfg!(windows) {
-            "the Recycle Bin"
+        let (question, done) = if cfg!(windows) {
+            let question = tr!("Move {} to the Recycle Bin?", items);
+            (question, tr!("Moved to the Recycle Bin"))
         } else {
-            "the Trash"
+            let question = tr!("Move {} to the Trash?", items);
+            (question, tr!("Moved to the Trash"))
         };
         let paths = selection.clone();
         let answer = w.prompt(
             PromptLevel::Warning,
-            &format!("Move {items} to {bin}?"),
+            &question,
             None,
-            &["Cancel", "Move"],
+            &[
+                PromptButton::cancel(tr!("Cancel")),
+                PromptButton::new(tr!("Move")),
+            ],
             cx,
         );
         cx.spawn(async move |weak, cx| {
             if answer.await == Ok(1) {
                 let _ = weak.update(cx, |this, cx| {
-                    let done = format!("Moved to {bin}");
-                    this.trash_paths(paths.into_iter().collect(), Some(done), None, cx)
+                    this.trash_paths(paths.into_iter().collect(), Some(done.into()), None, cx)
                 });
             }
         })
@@ -318,8 +344,8 @@ impl Browser {
         }
         self.message = None;
         let value = match &action {
-            NameAction::File => "Untitled.txt".into(),
-            NameAction::Folder => "New folder".into(),
+            NameAction::File => tr!("Untitled.txt").into(),
+            NameAction::Folder => tr!("New folder").into(),
             NameAction::Rename(source) => source
                 .file_name()
                 .unwrap_or_default()
@@ -346,7 +372,7 @@ impl Browser {
                 && (name.contains([':', '*', '?', '"', '<', '>', '|'])
                     || name.ends_with([' ', '.']))
         {
-            self.message = Some("Enter a single valid name".into());
+            self.message = Some(tr!("Enter a single valid name").into());
             cx.notify();
             return;
         }
@@ -362,15 +388,15 @@ impl Browser {
         self.run_job(
             Job {
                 label: match action {
-                    NameAction::File => "Creating file…",
-                    NameAction::Folder => "Creating folder…",
-                    NameAction::Rename(_) => "Renaming…",
+                    NameAction::File => tr!("Creating file…"),
+                    NameAction::Folder => tr!("Creating folder…"),
+                    NameAction::Rename(_) => tr!("Renaming…"),
                 },
                 done: match &action {
                     NameAction::Rename(source) => source
                         .file_name()
-                        .map(|name| format!("Renamed from “{}”", name.to_string_lossy())),
-                    _ => Some("Created".into()),
+                        .map(|name| tr!("Renamed from “{}”", name.to_string_lossy())),
+                    _ => Some(tr!("Created").into()),
                 },
                 kind: match action {
                     NameAction::Rename(_) => Kind::Move,

@@ -19,7 +19,7 @@ impl Browser {
         cx.spawn(async move |weak, cx| {
             if let Err(e) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    this.message = Some(format!("Open failed: {e}"));
+                    this.message = Some(tr!("Open failed: {}", e));
                     cx.notify();
                 });
             }
@@ -34,7 +34,10 @@ pub(super) fn open_with(path: &Path) -> anyhow::Result<()> {
     let choice = Command::new("/usr/bin/osascript")
         .args([
             "-e",
-            r#"POSIX path of (choose application with prompt "Open with" as alias)"#,
+            &format!(
+                r#"POSIX path of (choose application with prompt "{}" as alias)"#,
+                tr!("Open with")
+            ),
         ])
         .output()?;
     if !choice.status.success() && String::from_utf8_lossy(&choice.stderr).contains("(-128)") {
@@ -42,7 +45,7 @@ pub(super) fn open_with(path: &Path) -> anyhow::Result<()> {
     }
     anyhow::ensure!(
         choice.status.success(),
-        "Could not open the application picker"
+        tr!("Could not open the application picker")
     );
     let app = String::from_utf8(choice.stdout)?;
     let status = Command::new("/usr/bin/open")
@@ -52,7 +55,7 @@ pub(super) fn open_with(path: &Path) -> anyhow::Result<()> {
         .status()?;
     anyhow::ensure!(
         status.success(),
-        "Could not open this item with the selected application"
+        tr!("Could not open this item with the selected application")
     );
     Ok(())
 }
@@ -83,7 +86,10 @@ pub(super) fn open_with(path: &Path) -> anyhow::Result<()> {
     .map_err(|_| anyhow::anyhow!("Picker thread failed"))?;
     anyhow::ensure!(
         result >= 0 || result as u32 == 0x800704c7,
-        "Could not open the application picker ({result:#x})"
+        tr!(
+            "Could not open the application picker ({})",
+            format!("{result:#x}")
+        )
     );
     Ok(())
 }
@@ -97,7 +103,7 @@ fn tool(key: &str) -> Option<String> {
 
 // Absolute paths cannot be mistaken for command-line options.
 fn checked(path: &Path) -> anyhow::Result<()> {
-    anyhow::ensure!(path.is_absolute(), "Path is not absolute");
+    anyhow::ensure!(path.is_absolute(), tr!("Path is not absolute"));
     Ok(())
 }
 
@@ -118,8 +124,11 @@ fn open_app(app: &str, path: &Path) -> anyhow::Result<()> {
         .output()?;
     anyhow::ensure!(
         out.status.success(),
-        "Could not open {app}: {}",
-        String::from_utf8_lossy(&out.stderr).trim()
+        tr!(
+            "Could not open {}: {}",
+            app,
+            String::from_utf8_lossy(&out.stderr).trim()
+        )
     );
     Ok(())
 }
@@ -153,7 +162,7 @@ pub(super) fn open_in_editor(path: &Path) -> anyhow::Result<()> {
     }
     anyhow::ensure!(
         !path.is_dir(),
-        "No code editor found. Set \"editor\" in tools.json"
+        tr!("No code editor found. Set \"editor\" in tools.json")
     );
     let status = std::process::Command::new("/usr/bin/open")
         .arg("-t")
@@ -161,7 +170,7 @@ pub(super) fn open_in_editor(path: &Path) -> anyhow::Result<()> {
         .status()?;
     anyhow::ensure!(
         status.success(),
-        "Could not open this file in a text editor"
+        tr!("Could not open this file in a text editor")
     );
     Ok(())
 }
@@ -171,7 +180,7 @@ fn custom(exe: &str, dir: &Path, path: Option<&Path>) -> anyhow::Result<()> {
     let ext = Path::new(exe).extension().map(|e| e.to_ascii_lowercase());
     anyhow::ensure!(
         !matches!(ext.as_deref().and_then(|e| e.to_str()), Some("cmd" | "bat")),
-        "Scripts are not supported in tools.json: {exe}"
+        tr!("Scripts are not supported in tools.json: {}", exe)
     );
     let mut command = std::process::Command::new(exe);
     if let Some(path) = path {
@@ -180,7 +189,7 @@ fn custom(exe: &str, dir: &Path, path: Option<&Path>) -> anyhow::Result<()> {
     command
         .current_dir(dir)
         .spawn()
-        .map_err(|e| anyhow::anyhow!("Could not start {exe}: {e}"))?;
+        .map_err(|e| anyhow::anyhow!(tr!("Could not start {}: {}", exe, e)))?;
     Ok(())
 }
 
@@ -218,14 +227,14 @@ pub(super) fn open_in_terminal(path: &Path) -> anyhow::Result<()> {
                 Path::new(&exe)
                     .extension()
                     .is_none_or(|e| e.eq_ignore_ascii_case("exe")),
-                "Scripts are not supported in tools.json: {exe}"
+                tr!("Scripts are not supported in tools.json: {}", exe)
             );
             Command::new(&exe)
                 .arg("-d")
                 .arg(wt_arg(&dir))
                 .current_dir(&dir)
                 .spawn()
-                .map_err(|e| anyhow::anyhow!("Could not start {exe}: {e}"))?;
+                .map_err(|e| anyhow::anyhow!(tr!("Could not start {}: {}", exe, e)))?;
             return Ok(());
         }
         return custom(&exe, &dir, None);
@@ -238,13 +247,13 @@ pub(super) fn open_in_terminal(path: &Path) -> anyhow::Result<()> {
     {
         Ok(_) => return Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => anyhow::bail!("Could not start Windows Terminal: {e}"),
+        Err(e) => anyhow::bail!(tr!("Could not start {}: {}", "Windows Terminal", e)),
     }
     Command::new("powershell.exe")
         .current_dir(&dir)
         .creation_flags(CREATE_NEW_CONSOLE)
         .spawn()
-        .map_err(|e| anyhow::anyhow!("Could not start PowerShell: {e}"))?;
+        .map_err(|e| anyhow::anyhow!(tr!("Could not start {}: {}", "PowerShell", e)))?;
     Ok(())
 }
 
@@ -280,17 +289,17 @@ pub(super) fn open_in_editor(path: &Path) -> anyhow::Result<()> {
                 .arg(path)
                 .current_dir(&dir)
                 .spawn()
-                .map_err(|e| anyhow::anyhow!("Could not start {}: {e}", exe.display()))?;
+                .map_err(|e| anyhow::anyhow!(tr!("Could not start {}: {}", exe.display(), e)))?;
             return Ok(());
         }
     }
     anyhow::ensure!(
         !path.is_dir(),
-        "No code editor found. Set \"editor\" in tools.json"
+        tr!("No code editor found. Set \"editor\" in tools.json")
     );
     std::process::Command::new("notepad.exe")
         .arg(path)
         .spawn()
-        .map_err(|e| anyhow::anyhow!("Could not start Notepad: {e}"))?;
+        .map_err(|e| anyhow::anyhow!(tr!("Could not start {}: {}", "Notepad", e)))?;
     Ok(())
 }

@@ -9,7 +9,7 @@ pub fn send(paths: &[PathBuf]) -> Report {
     use objc2_foundation::{NSFileManager, NSURL};
     Report::collect(|done| {
         for path in paths {
-            let url = NSURL::from_file_path(path).context("Not a file path")?;
+            let url = NSURL::from_file_path(path).context(tr!("Not a file path"))?;
             let mut place = None;
             NSFileManager::defaultManager()
                 .trashItemAtURL_resultingItemURL_error(&url, Some(&mut place))
@@ -60,13 +60,12 @@ pub fn restore(pairs: Vec<(PathBuf, PathBuf)>, _: &Control) -> Report {
         for (path, _) in pairs.into_iter().rev() {
             anyhow::ensure!(
                 path.symlink_metadata().is_err(),
-                "{} already exists",
-                path.display()
+                tr!("{} already exists", path.display())
             );
             let found = items
                 .iter()
                 .position(|item| item.original_path() == path)
-                .with_context(|| format!("{} is not in the Recycle Bin", path.display()))?;
+                .with_context(|| tr!("{} is not in the Recycle Bin", path.display()))?;
             restore_all([items.remove(found)])?;
             done.push((path.clone(), path));
         }

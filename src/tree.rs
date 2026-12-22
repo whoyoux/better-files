@@ -144,7 +144,7 @@ impl Browser {
                     .flex_shrink_0()
                     .text_color(c.ink),
             )
-            .child(div().min_w_0().truncate().child(label.to_owned()))
+            .child(div().min_w_0().truncate().child(lang::t(label).to_owned()))
             .when(cfg!(windows) && depth == 0, |s| {
                 s.tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
             })
@@ -176,7 +176,7 @@ impl Browser {
                     .pl(px(25. + 13. * (depth + 1).min(12) as f32))
                     .text_color(c.low)
                     .cursor_pointer()
-                    .child(format!("{} more…", total - SHOWN))
+                    .child(tr!("{} more…", total - SHOWN))
                     .on_click(
                         cx.listener(move |this, _, w, cx| this.navigate(path.clone(), w, cx)),
                     ),

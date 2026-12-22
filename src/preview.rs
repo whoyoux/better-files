@@ -111,16 +111,16 @@ fn load(
 ) -> anyhow::Result<Loaded> {
     let meta = std::fs::metadata(path)?;
     if meta.is_dir() {
-        let count = std::fs::read_dir(path)?.count();
-        let s = if count == 1 { "" } else { "s" };
-        return Ok(Loaded::Note(format!("Folder with {count} item{s}")));
+        let count = std::fs::read_dir(path)?.count() as u64;
+        let items = lang::count(count, lang::Noun::Item);
+        return Ok(Loaded::Note(tr!("Folder · {}", items)));
     }
     // Reading a pipe or device could wait forever.
     if !meta.is_file() {
-        return Ok(Loaded::Note("No preview for this kind of file".into()));
+        return Ok(Loaded::Note(tr!("No preview for this kind of file").into()));
     }
     if meta.len() == 0 {
-        return Ok(Loaded::Note("This file is empty".into()));
+        return Ok(Loaded::Note(tr!("This file is empty").into()));
     }
     let mut bytes = Vec::new();
     let limit = TEXT_LIMIT as u64 + 1;
@@ -145,7 +145,7 @@ fn load(
     }
     Ok(match picture::thumbnail(path, room.0.max(room.1)) {
         Ok(image) => Loaded::Picture(frame(image)),
-        Err(_) => Loaded::Note("No preview for this kind of file".into()),
+        Err(_) => Loaded::Note(tr!("No preview for this kind of file").into()),
     })
 }
 
@@ -174,8 +174,8 @@ impl Browser {
         let path = entry.path.clone();
         let wanted = entry.hit.as_ref().and_then(|_| search::pattern(&tab.query));
         let detail = match entry.size {
-            Some(size) => format!("{} · {}", entry.kind, files::bytes(size)),
-            None => entry.kind.clone(),
+            Some(size) => format!("{} · {}", lang::t(&entry.kind), files::bytes(size)),
+            None => lang::t(&entry.kind).to_owned(),
         };
         self.serial += 1;
         let serial = self.serial;
@@ -344,7 +344,7 @@ impl Browser {
                 .into_any_element()
         };
         let body = match &open.shown {
-            Shown::Loading if open.slow => note("Loading…".into()),
+            Shown::Loading if open.slow => note(tr!("Loading…").into()),
             Shown::Loading => div().into_any_element(),
             Shown::Note(text) => note(text.clone()),
             Shown::Text(editor, _) => Editor::new(editor)
@@ -391,7 +391,7 @@ impl Browser {
                     .text_size(px(12.))
                     .text_color(c.low)
                     .child(if cut {
-                        format!("{} · Showing the beginning", open.detail)
+                        tr!("{} · Showing the beginning", open.detail)
                     } else {
                         open.detail.clone()
                     }),
@@ -399,17 +399,17 @@ impl Browser {
             .child(div().flex_1())
             .when_some(open.pages, |s, (page, count)| {
                 s.child(
-                    tool("Previous page", IconName::ChevronLeft, c)
+                    tool(tr!("Previous page"), IconName::ChevronLeft, c)
                         .when(page == 0, |s| s.opacity(0.35))
                         .on_click(cx.listener(|this, _, w, cx| this.turn_page(true, w, cx))),
                 )
                 .child(
                     div()
                         .flex_shrink_0()
-                        .child(format!("{} of {count}", page + 1)),
+                        .child(tr!("{} of {}", page + 1, count)),
                 )
                 .child(
-                    tool("Next page", IconName::ChevronRight, c)
+                    tool(tr!("Next page"), IconName::ChevronRight, c)
                         .when(page + 1 == count, |s| s.opacity(0.35))
                         .on_click(cx.listener(|this, _, w, cx| this.turn_page(false, w, cx))),
                 )
@@ -420,14 +420,14 @@ impl Browser {
                     .flex_shrink_0()
                     .cursor_pointer()
                     .text_color(c.ink)
-                    .child("Open")
+                    .child(tr!("Open"))
                     .on_click(cx.listener(|this, _, w, cx| {
                         this.close_preview(w, cx);
                         this.open(w, cx);
                     })),
             )
             .child(
-                tool("Close", IconName::Close, c)
+                tool(tr!("Close"), IconName::Close, c)
                     .on_click(cx.listener(|this, _, w, cx| this.close_preview(w, cx))),
             );
         let panel = div()

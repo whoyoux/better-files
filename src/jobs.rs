@@ -37,14 +37,14 @@ pub(super) struct Job {
 // The Trash can store an item under another name, so tell it by the original one.
 fn describe(kind: Kind, done: &[(PathBuf, PathBuf)]) -> String {
     match done {
-        [(from, to)] => format!(
+        [(from, to)] => tr!(
             "“{}”",
             if kind == Kind::Trash { from } else { to }
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
         ),
-        _ => format!("{} items", done.len()),
+        _ => lang::count(done.len() as u64, lang::Noun::Item),
     }
 }
 
@@ -110,11 +110,15 @@ impl Browser {
         } = report;
         self.message = match &error {
             Some(error) if done.is_empty() => Some(format!("{error:#}")),
-            Some(error) => Some(format!("{} done · {error:#}", describe(job.kind, &done))),
-            None if done.is_empty() => (skipped > 0).then(|| format!("Skipped {skipped}")),
+            Some(error) => Some(tr!(
+                "{} done · {}",
+                describe(job.kind, &done),
+                format!("{error:#}")
+            )),
+            None if done.is_empty() => (skipped > 0).then(|| tr!("Skipped {}", skipped)),
             None => job.done.as_ref().map(|text| {
                 let skipped = if skipped > 0 {
-                    format!(" · Skipped {skipped}")
+                    format!(" · {}", tr!("Skipped {}", skipped))
                 } else {
                     String::new()
                 };
@@ -212,7 +216,11 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         let job = Job {
-            label: "Moving to Trash…",
+            label: if cfg!(windows) {
+                tr!("Moving to Recycle Bin…")
+            } else {
+                tr!("Moving to Trash…")
+            },
             done,
             kind: Kind::Trash,
             folders: parents(paths.iter().map(PathBuf::as_path)),
@@ -227,13 +235,13 @@ impl Browser {
         }
         self.undo_offer = None;
         match self.undo.pop() {
-            None => self.message = Some("Nothing to undo".into()),
+            None => self.message = Some(tr!("Nothing to undo").into()),
             Some(Undo::Trash(pairs)) => {
                 let back = pairs.clone();
                 self.run_job(
                     Job {
-                        label: "Putting back…",
-                        done: Some("Put back".into()),
+                        label: tr!("Putting back…"),
+                        done: Some(tr!("Put back").into()),
                         kind: Kind::Move,
                         folders: jobs::parents(pairs.iter().map(|(from, _)| from.as_path())),
                         undoing: Some(Undo::Trash(pairs)),
@@ -246,12 +254,12 @@ impl Browser {
             Some(Undo::Create(mut paths)) => {
                 paths.retain(|path| path.symlink_metadata().is_ok());
                 if paths.is_empty() {
-                    self.message = Some("Those items are already gone".into());
+                    self.message = Some(tr!("Those items are already gone").into());
                 } else {
                     let bin = if cfg!(windows) {
-                        "Undone, now in the Recycle Bin"
+                        tr!("Undone, now in the Recycle Bin")
                     } else {
-                        "Undone, now in the Trash"
+                        tr!("Undone, now in the Trash")
                     };
                     self.trash_paths(
                         paths.clone(),
@@ -269,8 +277,8 @@ impl Browser {
                     .collect();
                 self.run_job(
                     Job {
-                        label: "Undoing…",
-                        done: Some("Undone".into()),
+                        label: tr!("Undoing…"),
+                        done: Some(tr!("Undone").into()),
                         kind: Kind::Move,
                         folders: vec![],
                         undoing: Some(Undo::Move(pairs)),

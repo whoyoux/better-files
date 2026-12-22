@@ -126,10 +126,10 @@ mod native {
                 let generator = QLThumbnailGenerator::sharedGenerator();
                 generator.generateBestRepresentationForRequest_completionHandler(&request, &done);
                 match rx.recv_timeout(Duration::from_secs(20)) {
-                    Ok(image) => image.context("No preview for this file")?,
+                    Ok(image) => image.context(tr!("No preview for this file"))?,
                     Err(_) => {
                         generator.cancelRequest(&request);
-                        anyhow::bail!("The preview took too long")
+                        anyhow::bail!(tr!("The preview took too long"))
                     }
                 }
             }
@@ -140,7 +140,7 @@ mod native {
         autoreleasepool(|_| {
             let url = CFURL::from_file_path(path).context("Not a file path")?;
             let document =
-                CGPDFDocument::with_url(Some(&url)).context("Could not read this PDF")?;
+                CGPDFDocument::with_url(Some(&url)).context(tr!("Could not read this PDF"))?;
             ensure!(
                 CGPDFDocument::is_unlocked(Some(&document)),
                 "This PDF needs a password"
@@ -154,7 +154,10 @@ mod native {
             } else {
                 shape
             };
-            ensure!(shape.width > 0. && shape.height > 0., "This page is empty");
+            ensure!(
+                shape.width > 0. && shape.height > 0.,
+                tr!("This page is empty")
+            );
             let pixels = fit((shape.width, shape.height), size);
             let image = draw(pixels, |context, whole| {
                 let context = Some(context);
@@ -218,7 +221,7 @@ mod native {
                 })
                 .join()
         })
-        .map_err(|_| anyhow::anyhow!("Preview failed"))?
+        .map_err(|_| anyhow::anyhow!(tr!("Preview failed")))?
     }
 
     pub fn thumbnail(path: &Path, size: u32) -> anyhow::Result<Bitmap> {
@@ -244,7 +247,7 @@ mod native {
                 GetObjectW(bitmap.into(), length, Some((&raw mut shape).cast())) != 0
                     && shape.bmWidth > 0
                     && shape.bmHeight > 0,
-                "Could not read the picture"
+                tr!("Could not read the picture")
             );
             let (width, height) = (shape.bmWidth, shape.bmHeight);
             let mut info = BITMAPINFO {
@@ -272,7 +275,7 @@ mod native {
                 DIB_RGB_COLORS,
             );
             let _ = DeleteDC(screen);
-            ensure!(rows == height, "Could not read the picture");
+            ensure!(rows == height, tr!("Could not read the picture"));
             // Opaque pictures often come with an unused, zeroed alpha channel.
             if pixels.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0) {
                 for pixel in pixels.as_chunks_mut::<4>().0 {
@@ -281,7 +284,7 @@ mod native {
             }
             straighten(&mut pixels);
             Bitmap::from_raw(width as u32, height as u32, pixels)
-                .context("Could not read the picture")
+                .context(tr!("Could not read the picture"))
         }
     }
 
@@ -291,12 +294,15 @@ mod native {
             let file = StorageFile::GetFileFromPathAsync(&name)?.join()?;
             let document = PdfDocument::LoadFromFileAsync(&file)?
                 .join()
-                .context("Could not read this PDF")?;
+                .context(tr!("Could not read this PDF"))?;
             let count = document.PageCount()? as usize;
             ensure!(page < count, "No such page");
             let page = document.GetPage(page as u32)?;
             let shape = page.Size()?;
-            ensure!(shape.Width > 0. && shape.Height > 0., "This page is empty");
+            ensure!(
+                shape.Width > 0. && shape.Height > 0.,
+                tr!("This page is empty")
+            );
             let (width, height) = fit((shape.Width.into(), shape.Height.into()), size);
             let options = PdfPageRenderOptions::new()?;
             options.SetDestinationWidth(width)?;

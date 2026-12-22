@@ -1,4 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+#[macro_use]
+mod lang;
 mod archive;
 mod bin;
 mod clipboard;
@@ -147,8 +149,8 @@ impl Browser {
         ];
         #[cfg(not(target_os = "macos"))]
         let locations = Vec::new();
-        let address = cx.new(|cx| InputState::new(window, cx).placeholder("Go to folder"));
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter files"));
+        let address = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Go to folder")));
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Filter files")));
         let name = cx.new(|cx| InputState::new(window, cx));
         cx.subscribe_in(&name, window, |this, _, event, w, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
@@ -326,7 +328,7 @@ impl Browser {
                 Ok(()) => cx.quit(),
                 Err(error) => {
                     this.restarting = false;
-                    this.current().error = Some(format!("Update failed: {error}"));
+                    this.current().error = Some(tr!("Update failed: {}", error));
                     cx.notify();
                 }
             });
@@ -465,7 +467,7 @@ impl Browser {
     fn save_appearance(&self, dark: bool, cx: &App) {
         settings::save(
             "appearance.json",
-            serde_json::json!({"hidden": self.hidden, "grid": self.grid, "dark": dark, "widths": self.widths}),
+            serde_json::json!({"hidden": self.hidden, "grid": self.grid, "dark": dark, "widths": self.widths, "language": lang::saved()}),
             cx,
         );
     }
@@ -743,7 +745,7 @@ impl Browser {
                 {
                     let _ = weak.update(cx, |this, cx| {
                         if this.tab().generation == serial {
-                            this.current().error = Some(format!("Open failed: {e}"));
+                            this.current().error = Some(tr!("Open failed: {}", e));
                             cx.notify();
                         }
                     });
@@ -820,6 +822,7 @@ fn main() {
             .tabs
             .push(std::env::home_dir().expect("No home directory"));
     }
+    lang::init(settings::appearance().language.as_deref());
     gpui_kit::application()
         .with_assets(icons::Icons)
         .run(move |cx| {

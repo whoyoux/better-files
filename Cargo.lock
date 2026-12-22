@@ -681,6 +681,7 @@ dependencies = [
  "ring",
  "semver",
  "serde_json",
+ "sys-locale",
  "tempfile",
  "trash",
  "ureq",

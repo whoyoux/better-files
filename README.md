@@ -78,6 +78,8 @@ Type the start of a name to jump to it. Use arrows, Home and End to select, Ente
 | Toggle theme | ⌘⇧L | Ctrl+Shift+L | `theme` |
 | Quit | ⌘Q | Alt+F4 | `quit` |
 
+The interface is in English, or in Polish on a Polish system. To choose one yourself, close the app, add `"language": "en"` or `"language": "pl"` to `appearance.json` in the settings folder and start it again.
+
 Create `keys.json` in the settings folder and restart to apply overrides. Use GPUI key names. For example, this maps Refresh to F6 and Back to Alt+Left.
 
 ```json

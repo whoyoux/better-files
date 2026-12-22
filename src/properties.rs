@@ -1,4 +1,4 @@
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Datelike, Local};
 use std::{
     fs::Metadata,
     path::PathBuf,
@@ -23,25 +23,28 @@ pub struct Totals {
 
 fn date(time: std::io::Result<SystemTime>) -> String {
     time.map(|t| {
-        DateTime::<Local>::from(t)
-            .format("%d %b %Y  %H:%M")
-            .to_string()
+        let date = DateTime::<Local>::from(t);
+        let format = crate::lang::date_format("%d %b %Y  %H:%M", date.month0());
+        date.format(&format).to_string()
     })
-    .unwrap_or_else(|_| "Unknown".into())
+    .unwrap_or_else(|_| tr!("Unknown").into())
 }
 
 pub fn read(paths: &[PathBuf]) -> anyhow::Result<Properties> {
     let (first, rest) = paths
         .split_first()
-        .ok_or_else(|| anyhow::anyhow!("Nothing selected"))?;
+        .ok_or_else(|| anyhow::anyhow!(tr!("Nothing selected")))?;
     let mut rows = Vec::new();
     if !rest.is_empty() {
-        rows.push(("Items", format!("{} items", paths.len())));
+        rows.push((
+            "Items",
+            crate::lang::count(paths.len() as u64, crate::lang::Noun::Item),
+        ));
         let parent = first.parent();
         let same = paths.iter().all(|p| p.parent() == parent);
         let location = match parent {
             Some(p) if same => p.display().to_string(),
-            _ => "Several locations".into(),
+            _ => tr!("Several locations").into(),
         };
         rows.push(("Location", location));
         return Ok(Properties { rows });
@@ -49,13 +52,13 @@ pub fn read(paths: &[PathBuf]) -> anyhow::Result<Properties> {
     let meta = std::fs::symlink_metadata(first)?;
     let is_link = meta.file_type().is_symlink();
     let kind = if is_link {
-        "Link".to_owned()
+        tr!("Link").to_owned()
     } else if meta.is_dir() {
-        "Folder".to_owned()
+        tr!("Folder").to_owned()
     } else {
         match first.extension().and_then(|e| e.to_str()) {
-            Some(ext) => format!("{} file", ext.to_uppercase()),
-            None => "File".to_owned(),
+            Some(ext) => tr!("{} file", ext.to_uppercase()),
+            None => tr!("File").to_owned(),
         }
     };
     rows.push((
@@ -73,7 +76,7 @@ pub fn read(paths: &[PathBuf]) -> anyhow::Result<Properties> {
     if meta.is_file() {
         rows.push((
             "Size",
-            format!("{} ({} bytes)", crate::files::bytes(meta.len()), meta.len()),
+            tr!("{} ({} bytes)", crate::files::bytes(meta.len()), meta.len()),
         ));
     }
     rows.push(("Created", date(meta.created())));
@@ -126,17 +129,17 @@ fn platform(meta: &Metadata, rows: &mut Vec<(&'static str, String)>) {
     use std::os::windows::fs::MetadataExt;
     let attrs = meta.file_attributes();
     let names: Vec<_> = [
-        (0x1, "Read-only"),
-        (0x2, "Hidden"),
-        (0x4, "System"),
-        (0x20, "Archive"),
+        (0x1, tr!("Read-only")),
+        (0x2, tr!("Hidden")),
+        (0x4, tr!("System")),
+        (0x20, tr!("Archived")),
     ]
     .iter()
     .filter(|(bit, _)| attrs & bit != 0)
     .map(|(_, name)| *name)
     .collect();
     let value = if names.is_empty() {
-        "None".to_owned()
+        tr!("None").to_owned()
     } else {
         names.join(", ")
     };

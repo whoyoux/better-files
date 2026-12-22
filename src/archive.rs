@@ -12,7 +12,7 @@ use std::{
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 fn check(control: &Control) -> Result<()> {
-    ensure!(!control.cancel.load(Relaxed), "Canceled");
+    ensure!(!control.cancel.load(Relaxed), tr!("Canceled"));
     Ok(())
 }
 
@@ -54,7 +54,7 @@ fn pump(mut from: impl Read, mut to: impl Write, limit: u64, control: &Control) 
             return Ok(());
         }
         seen += n as u64;
-        ensure!(seen <= limit, "The file is larger than it should be");
+        ensure!(seen <= limit, tr!("The file is larger than it should be"));
         to.write_all(&buffer[..n])?;
         control.copied.fetch_add(n as u64, Relaxed);
     }
@@ -74,16 +74,15 @@ fn collect(path: PathBuf, name: String, control: &Control, found: &mut Found) ->
             if file == ".DS_Store" {
                 continue;
             }
-            let file = file.to_str().with_context(|| {
-                format!("ZIP cannot store the name of {}", entry.path().display())
-            })?;
+            let file = file
+                .to_str()
+                .with_context(|| tr!("ZIP cannot store the name of {}", entry.path().display()))?;
             collect(entry.path(), format!("{name}/{file}"), control, found)?;
         }
     } else {
         ensure!(
             meta.is_file() || meta.is_symlink(),
-            "ZIP cannot store {}",
-            path.display()
+            tr!("ZIP cannot store {}", path.display())
         );
         control.total.fetch_add(meta.len(), Relaxed);
         found.push((path, name, meta));
@@ -93,16 +92,21 @@ fn collect(path: PathBuf, name: String, control: &Control, found: &mut Found) ->
 
 /// Packs the items into a new archive beside the first one.
 pub fn compress(paths: &[PathBuf], control: &Control) -> Result<PathBuf> {
-    let first = paths.first().context("Nothing selected")?;
-    let folder = first.parent().context("Cannot compress a whole drive")?;
+    let first = paths.first().context(tr!("Nothing selected"))?;
+    let folder = first
+        .parent()
+        .context(tr!("Cannot compress a whole drive"))?;
     let mut found = Found::new();
     let mut names = HashSet::new();
     for path in paths {
         let name = path
             .file_name()
             .and_then(OsStr::to_str)
-            .with_context(|| format!("ZIP cannot store the name of {}", path.display()))?;
-        ensure!(names.insert(name), "Several items are named “{name}”");
+            .with_context(|| tr!("ZIP cannot store the name of {}", path.display()))?;
+        ensure!(
+            names.insert(name),
+            tr!("Several items are named “{}”", name)
+        );
         collect(path.clone(), name.to_owned(), control, &mut found)?;
     }
     let stage = stage(folder)?;
@@ -143,27 +147,27 @@ pub fn compress(paths: &[PathBuf], control: &Control) -> Result<PathBuf> {
         [one] => one.file_stem(),
         _ => None,
     };
-    let stem = stem.unwrap_or(OsStr::new("Archive"));
+    let stem = stem.unwrap_or(OsStr::new(tr!("Archive")));
     place(&draft, folder, stem, Some(OsStr::new("zip")))
 }
 
 /// Unpacks beside the archive. Several items get a folder named after it.
 pub fn extract(path: &Path, control: &Control) -> Result<PathBuf> {
-    let folder = path.parent().context("Missing folder")?;
+    let folder = path.parent().context(tr!("Missing folder"))?;
     let mut zip = ZipArchive::new(BufReader::new(File::open(path)?))
-        .context("This is not a readable ZIP file")?;
+        .context(tr!("This is not a readable ZIP file"))?;
     let mut entries = Vec::new();
     for index in 0..zip.len() {
         let file = zip.by_index_raw(index)?;
         ensure!(
             !file.encrypted(),
-            "ZIP files with a password are not supported"
+            tr!("ZIP files with a password are not supported")
         );
         // Never write outside the new folder.
         let name = file
             .enclosed_name()
             .filter(|name| !name.as_os_str().is_empty() && valid(name))
-            .with_context(|| format!("Unsafe name in the archive: {}", file.name()))?;
+            .with_context(|| tr!("Unsafe name in the archive: {}", file.name()))?;
         // Extra data macOS adds, useless as separate files.
         if name.starts_with("__MACOSX") {
             continue;
@@ -171,7 +175,7 @@ pub fn extract(path: &Path, control: &Control) -> Result<PathBuf> {
         control.total.fetch_add(file.size(), Relaxed);
         entries.push((index, name));
     }
-    ensure!(!entries.is_empty(), "This archive is empty");
+    ensure!(!entries.is_empty(), tr!("This archive is empty"));
     let origin = Origin::of(path);
     let stage = stage(folder)?;
     let root = stage.path().join("content");
@@ -188,18 +192,18 @@ pub fn extract(path: &Path, control: &Control) -> Result<PathBuf> {
             continue;
         }
         // Folders for links come first too, so nothing is ever written through a link.
-        fs::create_dir_all(target.parent().context("Missing folder")?)?;
+        fs::create_dir_all(target.parent().context(tr!("Missing folder"))?)?;
         if file.is_symlink() {
             let mut link = String::new();
             file.by_ref().take(4096).read_to_string(&mut link)?;
             links.push((target, link));
             continue;
         }
-        let output = File::create_new(&target)
-            .with_context(|| format!("Could not unpack {}", file.name()))?;
+        let output =
+            File::create_new(&target).with_context(|| tr!("Could not unpack {}", file.name()))?;
         let (size, time, mode) = (file.size(), file.last_modified(), file.unix_mode());
         pump(&mut file, &output, size, control)
-            .with_context(|| format!("Could not unpack {}", name.display()))?;
+            .with_context(|| tr!("Could not unpack {}", name.display()))?;
         let time = time
             .and_then(|time| chrono::NaiveDateTime::try_from(time).ok())
             .and_then(|time| time.and_local_timezone(chrono::Local).earliest());
@@ -211,8 +215,7 @@ pub fn extract(path: &Path, control: &Control) -> Result<PathBuf> {
         permit(&target, mode, 0o600)?;
     }
     for (target, link) in links {
-        make_link(&link, &target)
-            .with_context(|| format!("Could not unpack {}", target.display()))?;
+        make_link(&link, &target).with_context(|| tr!("Could not unpack {}", target.display()))?;
     }
     for (target, mode) in folders.into_iter().rev() {
         origin.mark(&target)?;
@@ -220,14 +223,14 @@ pub fn extract(path: &Path, control: &Control) -> Result<PathBuf> {
     }
     let top: Vec<_> = fs::read_dir(&root)?.collect::<io::Result<_>>()?;
     let [only] = top.as_slice() else {
-        let stem = path.file_stem().context("Missing file name")?;
+        let stem = path.file_stem().context(tr!("Missing file name"))?;
         return place(&root, folder, stem, None);
     };
     let name = PathBuf::from(only.file_name());
     let (stem, extension): (OsString, _) = if only.file_type()?.is_dir() {
         (only.file_name(), None)
     } else {
-        let stem = name.file_stem().context("Missing file name")?;
+        let stem = name.file_stem().context(tr!("Missing file name"))?;
         (stem.to_owned(), name.extension())
     };
     place(&only.path(), folder, &stem, extension)
@@ -336,9 +339,8 @@ impl Origin {
 
     fn mark(&self, path: &Path) -> Result<()> {
         match &self.0 {
-            Some(value) if path.is_file() => {
-                fs::write(Self::stream(path), value).context("Could not mark a downloaded file")
-            }
+            Some(value) if path.is_file() => fs::write(Self::stream(path), value)
+                .context(tr!("Could not mark a downloaded file")),
             _ => Ok(()),
         }
     }

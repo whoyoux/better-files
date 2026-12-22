@@ -335,9 +335,9 @@ impl Browser {
 
     pub(super) fn label_filter(&self, w: &mut Window, cx: &mut Context<Self>) {
         let label = match self.tab().scope {
-            Scope::Folder => "Filter files",
-            Scope::Names => "Search subfolders",
-            Scope::Contents => "Search in files",
+            Scope::Folder => tr!("Filter files"),
+            Scope::Names => tr!("Search subfolders"),
+            Scope::Contents => tr!("Search in files"),
         };
         self.filter
             .update(cx, |input, cx| input.set_placeholder(label, w, cx));

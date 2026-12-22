@@ -8,11 +8,13 @@ use std::{
     time::SystemTime,
 };
 
-const BIN: &str = if cfg!(windows) {
-    "Recycle Bin"
-} else {
-    "Trash"
-};
+fn bin() -> &'static str {
+    if cfg!(windows) {
+        tr!("Recycle Bin")
+    } else {
+        tr!("Trash")
+    }
+}
 
 /// Shared between the worker and the status bar.
 #[derive(Default)]
@@ -133,7 +135,7 @@ impl Job {
     }
 
     fn folder(&self) -> Result<&Path> {
-        self.target.parent().context("Missing parent folder")
+        self.target.parent().context(tr!("Missing parent folder"))
     }
 }
 
@@ -144,7 +146,7 @@ fn plan(
     cancel: &AtomicBool,
 ) -> Result<Vec<Job>> {
     let folder = destination.canonicalize()?;
-    ensure!(folder.is_dir(), "Choose a destination folder");
+    ensure!(folder.is_dir(), tr!("Choose a destination folder"));
     let mut seen = HashSet::new();
     let mut jobs = Vec::new();
     for source in sources {
@@ -157,16 +159,16 @@ fn plan(
         }
         let name = source
             .file_name()
-            .context("Cannot transfer a volume root")?;
+            .context(tr!("Cannot transfer a volume root"))?;
         if source.symlink_metadata()?.is_dir() {
             ensure!(
                 !folder.starts_with(source.canonicalize()?),
-                "Cannot transfer a folder into itself or a subfolder"
+                tr!("Cannot transfer a folder into itself or a subfolder")
             );
         }
         let duplicate = source
             .parent()
-            .context("Missing parent folder")?
+            .context(tr!("Missing parent folder"))?
             .canonicalize()?
             == folder;
         if duplicate && moving {
@@ -191,8 +193,10 @@ fn preflight(jobs: &[Job], conflict: Conflict) -> Result<()> {
     for job in jobs.iter().filter(|job| !job.duplicate) {
         ensure!(
             targets.insert(&job.target),
-            "More than one item is named “{}”",
-            job.target.file_name().unwrap_or_default().display()
+            tr!(
+                "More than one item is named “{}”",
+                job.target.file_name().unwrap_or_default().display()
+            )
         );
         if job.taken()? {
             refuse(&job.target, conflict, &protected)?;
@@ -225,11 +229,13 @@ fn protected(jobs: &[Job], conflict: Conflict) -> HashSet<Identity> {
 
 fn refuse(target: &Path, conflict: Conflict, protected: &HashSet<Identity>) -> Result<()> {
     match conflict {
-        Conflict::Stop => bail!("{} already exists", target.display()),
+        Conflict::Stop => bail!(tr!("{} already exists", target.display())),
         Conflict::Replace => ensure!(
             !protected.contains(&identity(target)?),
-            "Cannot replace {} because it is, or contains, an item being transferred",
-            target.display()
+            tr!(
+                "Cannot replace {} because it is, or contains, an item being transferred",
+                target.display()
+            )
         ),
         Conflict::KeepBoth | Conflict::Skip => {}
     }
@@ -418,7 +424,7 @@ fn can_rename(job: &Job) -> Result<bool> {
     let result = match try_rename(&job.source, &item) {
         Ok(()) => {
             try_rename(&item, &job.source).with_context(|| {
-                format!(
+                tr!(
                     "Could not put {} back. It is now at {}",
                     job.source.display(),
                     item.display()
@@ -457,7 +463,7 @@ fn publish(
             crate::bin::send(std::slice::from_ref(&target))
                 .error
                 .map_or(Ok(()), Err)
-                .with_context(|| format!("Could not move {} to the {BIN}", target.display()))?;
+                .with_context(|| tr!("Could not move {} to the {}", target.display(), bin()))?;
         }
         let Err(error) = try_rename(item, &target) else {
             return Ok(Some(target));
@@ -471,14 +477,15 @@ fn publish(
             return Ok(None);
         }
         let error = if exists {
-            anyhow::anyhow!("{} already exists", target.display())
+            anyhow::anyhow!(tr!("{} already exists", target.display()))
         } else {
             error.into()
         };
         return Err(if replacing {
-            error.context(format!(
-                "The old {} is in the {BIN}, but the new one could not take its place",
-                target.display()
+            error.context(tr!(
+                "The old {} is in the {}, but the new one could not take its place",
+                target.display(),
+                bin()
             ))
         } else {
             error
@@ -507,15 +514,14 @@ fn copy_item(
         verify(before, &copy, &control.cancel)?;
         ensure!(
             snapshot(&job.source, &control.cancel)? == *before,
-            "{} changed while it was being copied",
-            job.source.display()
+            tr!("{} changed while it was being copied", job.source.display())
         );
     }
     // Items that cannot change folders, such as locked ones, must fail here and
     // not after Replace has emptied the place.
     let item = stage.0.path().join("item");
     try_rename(&copy, &item)
-        .with_context(|| format!("Could not place the copy of {}", job.source.display()))?;
+        .with_context(|| tr!("Could not place the copy of {}", job.source.display()))?;
     check(&control.cancel)?;
     let Some(target) = publish(&item, job, conflict, protected, control)? else {
         return Ok(None);
@@ -525,7 +531,7 @@ fn copy_item(
             .map_err(anyhow::Error::from)
             .and_then(|()| remove(&job.source, &before))
             .with_context(|| {
-                format!(
+                tr!(
                     "The complete copy is at {}, but the original at {} could not be fully removed",
                     target.display(),
                     job.source.display()
@@ -589,12 +595,15 @@ fn verify(expected: &Tree, copy: &Path, cancel: &AtomicBool) -> Result<()> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => false,
             Err(error) => return Err(error.into()),
         };
-        ensure!(same, "The copy of {} is incomplete", relative.display());
+        ensure!(
+            same,
+            tr!("The copy of {} is incomplete", relative.display())
+        );
     }
     let count = |tree: &Tree| tree.keys().filter(|path| !is_sidecar(path)).count();
     ensure!(
         count(expected) == count(&snapshot(copy, cancel)?),
-        "The copy does not match the original"
+        tr!("The copy does not match the original")
     );
     Ok(())
 }
@@ -622,8 +631,7 @@ fn remove(source: &Path, copied: &Tree) -> Result<()> {
         } else {
             ensure!(
                 (Kind::read(&path, &meta)?, meta.modified()?) == *expected,
-                "{} changed after it was copied",
-                path.display()
+                tr!("{} changed after it was copied", path.display())
             );
             unlink(&path, &meta)
         };
@@ -682,7 +690,7 @@ fn flush(_: &Path) -> io::Result<()> {
 }
 
 fn check(cancel: &AtomicBool) -> Result<()> {
-    ensure!(!cancel.load(Relaxed), "Transfer canceled");
+    ensure!(!cancel.load(Relaxed), tr!("Transfer canceled"));
     Ok(())
 }
 
@@ -704,14 +712,14 @@ fn free_name(job: &Job, cancel: &AtomicBool) -> Result<PathBuf> {
     } else {
         job.target.file_stem()
     }
-    .context("Missing file name")?;
+    .context(tr!("Missing file name"))?;
     let mut n = 1u64;
     loop {
         check(cancel)?;
         let mut name = stem.to_owned();
         name.push(match (job.duplicate, n) {
-            (true, 1) => " copy".into(),
-            (true, n) => format!(" copy {n}"),
+            (true, 1) => tr!(" copy").into(),
+            (true, n) => format!("{} {n}", tr!(" copy")),
             (false, n) => format!(" {}", n + 1),
         });
         if !directory && let Some(ext) = job.target.extension() {
@@ -745,8 +753,7 @@ fn copy_tree(source: &Path, target: &Path, control: &Control) -> Result<()> {
         }
         ensure!(
             meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
-            "Unsupported reparse point at {}",
-            source.display()
+            tr!("Unsupported reparse point at {}", source.display())
         );
     }
     if meta.is_dir() {
@@ -763,8 +770,7 @@ fn copy_tree(source: &Path, target: &Path, control: &Control) -> Result<()> {
     } else {
         ensure!(
             meta.is_file() || meta.is_symlink(),
-            "Unsupported file at {}",
-            source.display()
+            tr!("Unsupported file at {}", source.display())
         );
     }
     let progress = Progress {

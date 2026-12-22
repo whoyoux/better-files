@@ -10,7 +10,7 @@ A macOS developer should be able to open a project, distinguish folders from fil
 
 Use Rust and GPUI on both platforms. Develop and profile primarily on the linked MacBook Air. Keep a working Windows build from the first vertical slice. Distribute through GitHub Releases. No App Store, Linux build, account, file index service or telemetry in the initial release.
 
-English is the source language for code, issues, docs, commits, release notes and UI. Keep user-facing strings in one catalog, including plurals and errors. Use the OS locale for dates and quantities. A Polish catalog can follow once the commands settle.
+English is the source language for code, issues, docs, commits, release notes and UI. Keep user-facing strings in one catalog, including plurals and errors. Use the OS locale for dates and quantities. Polish texts live in `src/lang.rs`, keyed by the English ones. A test fails when one is missing.
 
 ### Decisions
 
@@ -63,7 +63,7 @@ One Cargo workspace, one desktop process and packaging scripts. Start with modul
 | `crates/platform` | macOS and Windows adapters for native file operations, clipboard formats, file identity, icons, app launching, volumes and system appearance |
 | `crates/update` | Release discovery, verification, staging, Velopack adapter, restart and recovery |
 | `scripts/`, `.github/workflows/` | Reproducible local packaging commands, signing, release assembly and CI |
-| `assets/`, `locales/`, `docs/` | Original icons, English catalog, decisions, performance results, release runbook and third-party notices |
+| `assets/`, `docs/` | Original icons, decisions, performance results, release runbook and third-party notices |
 
 The app wires concrete services into commands. UI emits intents and renders state. Core defines the values used by filesystem workers and platform adapters. The updater has no access to the file operation queue beyond a readiness signal. Keep user settings in a small versioned file with atomic replacement and a last-known-good copy. Avoid a database for initial browsing.
 
@@ -153,13 +153,7 @@ On PRs run formatting, compilation, linting and a small set of behavior tests. A
 | 3 · Safe editing | Create, rename, clipboard, transfers, Trash, conflict handling and progress | Disposable operation scenarios pass on both systems, including cancellation |
 | 4 · Developer workflow | Terminal, editor, copy paths, session restore, watcher refresh, launch from shell, preferences, accessibility pass | A developer can use the app for a full project session with mouse or keyboard |
 | 5 · Release candidate | End-to-end install, signing, update, rollback, performance and release notes | Tag publishes only after both artifacts and recovery checks pass |
-| 6 · After feedback | Subfolder search shipped in 1.2.0. The rest is listed under Next features. Linux evaluation later | Prioritize measured demand without slowing default browsing |
-
-### Next features
-
-One commit per feature, in this order. None of them may slow down opening a folder.
-
-1. Polish interface, once the wording settles
+| 6 · After feedback | Subfolder search shipped in 1.2.0. Preview, thumbnails, grid, undo of deletion, Git status, ZIP, search in files, two panes and Polish are done and wait for a release. Linux evaluation later | Prioritize measured demand without slowing default browsing |
 
 Keep a single details view in v1. Keep density, default keyboard mappings and visibility of hidden items configurable so they do not block the first prototype.
 

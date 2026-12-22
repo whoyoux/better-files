@@ -330,7 +330,7 @@ pub fn bytes(n: u64) -> String {
             return if unit == "B" {
                 format!("{n} B")
             } else {
-                format!("{amount:.1} {unit}")
+                crate::lang::decimal(format!("{amount:.1} {unit}"))
             };
         }
         amount /= 1024.;

@@ -6,7 +6,7 @@ use anyhow::{Result, ensure};
 pub use platform::{read, sequence};
 
 pub fn write(paths: &[(PathBuf, bool)]) -> Result<()> {
-    ensure!(!paths.is_empty(), "No files selected");
+    ensure!(!paths.is_empty(), tr!("No files selected"));
     ensure!(
         paths
             .iter()
@@ -40,7 +40,7 @@ mod platform {
         board.clearContents();
         ensure!(
             board.writeObjects(&NSArray::from_retained_slice(&urls)),
-            "Could not copy files to the clipboard"
+            tr!("Could not copy files to the clipboard")
         );
         Ok(())
     }
@@ -173,7 +173,7 @@ mod platform {
                 let mut name = vec![0; len as usize + 1];
                 ensure!(
                     DragQueryFileW(drop, index, name.as_mut_ptr(), len + 1) == len,
-                    "Could not read the file path"
+                    tr!("Could not read the file path")
                 );
                 paths.push(PathBuf::from(OsString::from_wide(&name[..len as usize])));
             }

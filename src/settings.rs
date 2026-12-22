@@ -161,6 +161,8 @@ pub struct Appearance {
     pub grid: bool,
     pub dark: Option<bool>,
     pub widths: Option<[f32; 4]>,
+    /// "en" or "pl". Follows the system without it.
+    pub language: Option<String>,
 }
 
 pub fn appearance() -> Appearance {
@@ -170,6 +172,7 @@ pub fn appearance() -> Appearance {
         grid: config["grid"].as_bool().unwrap_or(false),
         dark: config["dark"].as_bool(),
         widths: serde_json::from_value(config["widths"].clone()).ok(),
+        language: config["language"].as_str().map(str::to_owned),
     }
 }
 

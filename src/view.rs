@@ -12,6 +12,7 @@ use gpui_kit::{
     },
     prelude::FluentBuilder,
 };
+use lang::Noun;
 use widths::{SIDEBAR, Widths};
 
 #[derive(Clone, Copy)]
@@ -127,17 +128,17 @@ fn cell(col: Column, widths: Widths) -> Div {
 fn search_status(count: usize, search: &files::Search) -> String {
     let progress = &search.progress;
     let found = if progress.full.load(Ordering::Relaxed) {
-        format!("First {} matches, type more to narrow", search::LIMIT)
+        tr!("First {} matches, type more to narrow", search::LIMIT)
     } else {
-        format!("{count} match{}", if count == 1 { "" } else { "es" })
+        lang::count(count as u64, Noun::Match)
     };
     let skipped = progress.skipped.load(Ordering::Relaxed);
     if search.running {
         let checked = progress.checked.load(Ordering::Relaxed);
-        format!("{found}   ·   Searching, {checked} checked")
+        tr!("{}   ·   Searching, {} checked", found, checked)
     } else if skipped > 0 {
-        let s = if skipped == 1 { "" } else { "s" };
-        format!("{found}   ·   {skipped} item{s} not searched")
+        let skipped = lang::count(skipped, Noun::Item);
+        tr!("{}   ·   {} not searched", found, skipped)
     } else {
         found
     }
@@ -302,52 +303,60 @@ impl Browser {
             .context_menu(move |menu, _, _| {
                 let menu = menu.action_context(focus.clone());
                 let menu = if single {
-                    menu.menu("Open", Box::new(OpenItem))
-                        .menu("Preview", Box::new(PreviewItem))
-                        .when(directory, |m| m.menu("Open in New Tab", Box::new(OpenTab)))
-                        .when(searching, |m| {
-                            m.menu("Show in Folder", Box::new(ShowInFolder))
+                    menu.menu(tr!("Open"), Box::new(OpenItem))
+                        .menu(tr!("Preview"), Box::new(PreviewItem))
+                        .when(directory, |m| {
+                            m.menu(tr!("Open in New Tab"), Box::new(OpenTab))
                         })
-                        .menu("Open With…", Box::new(OpenWith))
+                        .when(searching, |m| {
+                            m.menu(tr!("Show in Folder"), Box::new(ShowInFolder))
+                        })
+                        .menu(tr!("Open With…"), Box::new(OpenWith))
                         .menu(
                             if cfg!(windows) {
-                                "Show in Explorer"
+                                tr!("Show in Explorer")
                             } else {
-                                "Reveal in Finder"
+                                tr!("Reveal in Finder")
                             },
                             Box::new(Reveal),
                         )
                         .separator()
-                        .menu("Open in Editor", Box::new(OpenEditor))
-                        .menu("Open in Terminal", Box::new(OpenTerminal))
+                        .menu(tr!("Open in Editor"), Box::new(OpenEditor))
+                        .menu(tr!("Open in Terminal"), Box::new(OpenTerminal))
                         .separator()
                 } else {
                     menu
                 };
-                menu.menu("Cut", Box::new(CutItems))
-                    .menu("Copy", Box::new(CopyItems))
+                menu.menu(tr!("Cut"), Box::new(CutItems))
+                    .menu(tr!("Copy"), Box::new(CopyItems))
                     .when(directory && single, |m| {
-                        m.menu("Paste into Folder", Box::new(PasteInto))
+                        m.menu(tr!("Paste into Folder"), Box::new(PasteInto))
                     })
                     .menu(
-                        if single { "Copy Path" } else { "Copy Paths" },
+                        if single {
+                            tr!("Copy Path")
+                        } else {
+                            tr!("Copy Paths")
+                        },
                         Box::new(CopyPath),
                     )
                     .separator()
-                    .menu("Compress to ZIP", Box::new(CompressItems))
-                    .when(archive, |m| m.menu("Extract Here", Box::new(ExtractItem)))
+                    .menu(tr!("Compress to ZIP"), Box::new(CompressItems))
+                    .when(archive, |m| {
+                        m.menu(tr!("Extract Here"), Box::new(ExtractItem))
+                    })
                     .separator()
-                    .when(single, |m| m.menu("Rename…", Box::new(RenameItem)))
+                    .when(single, |m| m.menu(tr!("Rename…"), Box::new(RenameItem)))
                     .menu(
                         if cfg!(windows) {
-                            "Move to Recycle Bin…"
+                            tr!("Move to Recycle Bin…")
                         } else {
-                            "Move to Trash…"
+                            tr!("Move to Trash…")
                         },
                         Box::new(TrashItems),
                     )
                     .separator()
-                    .menu("Properties", Box::new(ShowProperties))
+                    .menu(tr!("Properties"), Box::new(ShowProperties))
             })
     }
 
@@ -422,7 +431,8 @@ impl Browser {
                 } else {
                     "%d %b %Y"
                 };
-                date.format(format).to_string()
+                date.format(&lang::date_format(format, date.month0()))
+                    .to_string()
             })
             .unwrap_or("—".into());
         let row = line()
@@ -436,7 +446,8 @@ impl Browser {
             .child(cell(Column::Name, self.fitted).child(name))
             .child(cell(Column::Modified, self.fitted).child(date))
             .child(
-                cell(Column::Kind, self.fitted).child(div().truncate().child(entry.kind.clone())),
+                cell(Column::Kind, self.fitted)
+                    .child(div().truncate().child(lang::t(&entry.kind).to_owned())),
             )
             .child(
                 cell(Column::Size, self.fitted)
@@ -505,13 +516,17 @@ impl Browser {
             .when(self.sidebar.max_offset().y > px(0.), |s| {
                 s.pr(px(SCROLLBAR + 2.))
             })
-            .child(title("FAVORITES"));
+            .child(title(tr!("FAVORITES")));
         let mut serial = 0;
         for (i, (label, path)) in self.favorites.iter().chain(&self.locations).enumerate() {
             if i == self.favorites.len() {
                 rail = rail
                     .child(div().mt_4().border_t_1().border_color(c.line))
-                    .child(title(if cfg!(windows) { "DRIVES" } else { "LOCATIONS" }));
+                    .child(title(if cfg!(windows) {
+                        tr!("DRIVES")
+                    } else {
+                        tr!("LOCATIONS")
+                    }));
             }
             let icon = match label.as_str() {
                 "Home" => I::User,
@@ -547,9 +562,9 @@ impl Browser {
             .border_b_1()
             .border_color(c.line)
             .child(match &self.naming {
-                Some(NameAction::Rename(_)) => "Rename",
-                Some(NameAction::File) => "New file",
-                _ => "New folder",
+                Some(NameAction::Rename(_)) => tr!("Rename"),
+                Some(NameAction::File) => tr!("New file"),
+                _ => tr!("New folder"),
             })
             .child(div().flex_1().child(Input::new(&self.name)))
             .child(
@@ -562,14 +577,14 @@ impl Browser {
                     .bg(c.ink)
                     .text_color(c.bg)
                     .child(if matches!(self.naming, Some(NameAction::Rename(_))) {
-                        "Rename"
+                        tr!("Rename")
                     } else {
-                        "Create"
+                        tr!("Create")
                     })
                     .on_click(cx.listener(|this, _, w, cx| this.submit_name(w, cx))),
             )
             .child(
-                tool("Cancel", I::Close, c)
+                tool(tr!("Cancel"), I::Close, c)
                     .on_click(cx.listener(|this, _, w, cx| this.reset_view(w, cx))),
             )
     }
@@ -607,10 +622,10 @@ impl Browser {
             .border_b_1()
             .border_color(c.line);
         for (name, col) in [
-            ("Name", Column::Name),
-            ("Modified", Column::Modified),
-            ("Type", Column::Kind),
-            ("Size", Column::Size),
+            (tr!("Name"), Column::Name),
+            (tr!("Modified"), Column::Modified),
+            (tr!("Type"), Column::Kind),
+            (tr!("Size"), Column::Size),
         ] {
             header = header.child(
                 cell(col, self.fitted)
@@ -667,17 +682,17 @@ impl Browser {
             let searching = tab.search.as_ref().map(|search| search.running);
             let offer = searching.is_none() && !tab.entries.is_empty() && !tab.query.is_empty();
             let msg = if searching == Some(true) {
-                "Searching…"
+                tr!("Searching…")
             } else if searching.is_some() {
-                "No matches in this folder or below"
+                tr!("No matches in this folder or below")
             } else if tab.loading {
-                "Loading…"
+                tr!("Loading…")
             } else if tab.error.is_some() {
-                "Cannot read this folder"
+                tr!("Cannot read this folder")
             } else if tab.entries.is_empty() {
-                "This folder is empty"
+                tr!("This folder is empty")
             } else {
-                "No matching files"
+                tr!("No matching files")
             };
             line()
                 .flex_1()
@@ -691,7 +706,7 @@ impl Browser {
                             .id("search-below")
                             .cursor_pointer()
                             .text_color(c.ink)
-                            .child("Search subfolders")
+                            .child(tr!("Search subfolders"))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(|this, _, w, cx| {
                                 cx.stop_propagation();
@@ -786,20 +801,20 @@ impl Browser {
             )
             .context_menu(move |m, _, _| {
                 m.action_context(list_focus.clone())
-                    .menu("New Folder…", Box::new(NewFolder))
-                    .menu("New File…", Box::new(NewFile))
+                    .menu(tr!("New Folder…"), Box::new(NewFolder))
+                    .menu(tr!("New File…"), Box::new(NewFile))
                     .separator()
-                    .menu("Undo", Box::new(UndoItems))
-                    .menu("Paste", Box::new(PasteItems))
-                    .menu("Copy Folder Path", Box::new(CopyPath))
+                    .menu(tr!("Undo"), Box::new(UndoItems))
+                    .menu(tr!("Paste"), Box::new(PasteItems))
+                    .menu(tr!("Copy Folder Path"), Box::new(CopyPath))
                     .separator()
-                    .menu("Open in Editor", Box::new(OpenEditor))
-                    .menu("Open in Terminal", Box::new(OpenTerminal))
+                    .menu(tr!("Open in Editor"), Box::new(OpenEditor))
+                    .menu(tr!("Open in Terminal"), Box::new(OpenTerminal))
                     .separator()
-                    .menu("Select All", Box::new(SelectItems))
-                    .menu("Refresh", Box::new(Reload))
+                    .menu(tr!("Select All"), Box::new(SelectItems))
+                    .menu(tr!("Refresh"), Box::new(Reload))
                     .separator()
-                    .menu("Properties", Box::new(ShowProperties))
+                    .menu(tr!("Properties"), Box::new(ShowProperties))
             })
     }
     fn toolbar(&self, c: Colors, cx: &mut Context<Self>) -> impl IntoElement {
@@ -866,21 +881,21 @@ impl Browser {
             .border_b_1()
             .border_color(c.line)
             .child(
-                tool("Back", I::ArrowLeft, c)
+                tool(tr!("Back"), I::ArrowLeft, c)
                     .when(tab.back.is_empty(), |s| s.opacity(0.35))
                     .on_click(cx.listener(|this, _, w, cx| this.back(false, w, cx))),
             )
             .child(
-                tool("Forward", I::ArrowRight, c)
+                tool(tr!("Forward"), I::ArrowRight, c)
                     .when(tab.forward.is_empty(), |s| s.opacity(0.35))
                     .on_click(cx.listener(|this, _, w, cx| this.back(true, w, cx))),
             )
             .child(
-                tool("Parent folder", I::ArrowUp, c)
+                tool(tr!("Parent folder"), I::ArrowUp, c)
                     .on_click(cx.listener(|this, _, w, cx| this.up(w, cx))),
             )
             .child(
-                tool("Refresh", I::RefreshCw, c)
+                tool(tr!("Refresh"), I::RefreshCw, c)
                     .mr_1()
                     .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             )
@@ -901,7 +916,7 @@ impl Browser {
                 ),
             )
             .child(
-                tool("Search subfolders", assets::IconName::FolderTree, c)
+                tool(tr!("Search subfolders"), assets::IconName::FolderTree, c)
                     .when(tab.scope == Scope::Names, |s| {
                         s.bg(c.pick).text_color(c.ink)
                     })
@@ -909,7 +924,7 @@ impl Browser {
             )
             .child(
                 tool(
-                    "Search in files, except those Git ignores",
+                    tr!("Search in files, except those Git ignores"),
                     assets::IconName::TextSearch,
                     c,
                 )
@@ -976,21 +991,22 @@ impl Browser {
             })
             .child(tabs)
             .child(
-                tool("New tab", I::Plus, c)
+                tool(tr!("New tab"), I::Plus, c)
                     .on_click(cx.listener(|this, _, w, cx| this.new_tab(w, cx))),
             )
             .child(div().flex_1())
             .child(
-                tool("New folder", assets::IconName::FolderPlus, c).on_click(
+                tool(tr!("New folder"), assets::IconName::FolderPlus, c).on_click(
                     cx.listener(|this, _, w, cx| this.begin_name(NameAction::Folder, w, cx)),
                 ),
             )
             .child(
-                tool("Copy path", I::Copy, c).on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
+                tool(tr!("Copy path"), I::Copy, c)
+                    .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
             )
             .child(
                 tool(
-                    "Toggle hidden files",
+                    tr!("Toggle hidden files"),
                     if self.hidden { I::Eye } else { I::EyeOff },
                     c,
                 )
@@ -1000,9 +1016,9 @@ impl Browser {
             .child(
                 tool(
                     if self.grid {
-                        "Show as list"
+                        tr!("Show as list")
                     } else {
-                        "Show as grid"
+                        tr!("Show as grid")
                     },
                     if self.grid {
                         assets::IconName::List
@@ -1014,12 +1030,12 @@ impl Browser {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_grid(cx))),
             )
             .child(
-                tool("Two panes", assets::IconName::Columns2, c)
+                tool(tr!("Two panes"), assets::IconName::Columns2, c)
                     .when(self.split.is_some(), |s| s.text_color(c.ink))
                     .on_click(cx.listener(|this, _, w, cx| this.toggle_split(w, cx))),
             )
             .child(
-                tool("Change theme", if dark { I::Sun } else { I::Moon }, c)
+                tool(tr!("Change theme"), if dark { I::Sun } else { I::Moon }, c)
                     .on_click(cx.listener(|this, _, w, cx| this.theme(w, cx))),
             );
         #[cfg(target_os = "macos")]
@@ -1136,23 +1152,17 @@ impl Render for Browser {
             .clone()
             .or_else(|| tab.error.clone())
             .unwrap_or_else(|| {
-                format!(
-                    "{}{}{}",
-                    match &tab.search {
-                        Some(search) => search_status(count, search),
-                        None => format!("{count} item{}", if count == 1 { "" } else { "s" }),
-                    },
-                    if tab.loading {
-                        "   ·   Loading…"
-                    } else {
-                        ""
-                    },
-                    if marked == 0 {
-                        String::new()
-                    } else {
-                        format!("   ·   {marked} selected")
-                    }
-                )
+                let mut parts = vec![match &tab.search {
+                    Some(search) => search_status(count, search),
+                    None => lang::count(count as u64, Noun::Item),
+                }];
+                if tab.loading {
+                    parts.push(tr!("Loading…").into());
+                }
+                if marked > 0 {
+                    parts.push(tr!("{} selected", marked));
+                }
+                parts.join("   ·   ")
             });
         div()
             .key_context("Browser")
@@ -1308,15 +1318,15 @@ impl Render for Browser {
                                 .cursor_pointer()
                                 .text_color(c.ink)
                                 .child(if self.restarting {
-                                    "Restarting…"
+                                    tr!("Restarting…")
                                 } else if self.busy
                                     || self.naming.is_some()
                                     || self.editing
                                     || self.tabs.iter().any(|t| t.tab.loading)
                                 {
-                                    "Waiting for tabs…"
+                                    tr!("Waiting for tabs…")
                                 } else {
-                                    "Restart and Update"
+                                    tr!("Restart and Update")
                                 })
                                 .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
                         )
@@ -1331,7 +1341,7 @@ impl Render for Browser {
                                     .flex_shrink_0()
                                     .cursor_pointer()
                                     .text_color(c.ink)
-                                    .child("Undo")
+                                    .child(tr!("Undo"))
                                     .on_click(cx.listener(|this, _, w, cx| {
                                         this.focus.focus(w, cx);
                                         this.undo(cx)
@@ -1358,19 +1368,19 @@ impl Render for Browser {
                                             .w(relative(fraction)),
                                     ),
                             )
-                            .child(
-                                div().flex_shrink_0().child(format!(
-                                    "{:.0}% · {copied} of {total}",
-                                    fraction * 100.
-                                )),
-                            )
+                            .child(div().flex_shrink_0().child(tr!(
+                                "{}% · {} of {}",
+                                format!("{:.0}", fraction * 100.),
+                                copied,
+                                total
+                            )))
                         })
                         .child(
                             line()
                                 .id("cancel-transfer")
                                 .text_color(c.ink)
                                 .cursor_pointer()
-                                .child("Cancel")
+                                .child(tr!("Cancel"))
                                 .on_click(move |_, _, _| {
                                     control.cancel.store(true, Ordering::Relaxed)
                                 }),

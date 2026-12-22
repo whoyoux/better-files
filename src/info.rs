@@ -108,7 +108,7 @@ impl Browser {
                         .w(px(104.))
                         .flex_shrink_0()
                         .text_color(c.low)
-                        .child(label),
+                        .child(lang::t(label)),
                 )
                 .child(div().flex_1().min_w_0().child(value))
         };
@@ -119,8 +119,6 @@ impl Browser {
             &info.totals.unreadable,
         ]
         .map(|n| n.load(Ordering::Relaxed));
-        let count =
-            |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let has_size = info.rows.iter().any(|(label, _)| *label == "Size");
         let panel = div()
             .id("properties")
@@ -143,10 +141,10 @@ impl Browser {
                             .flex_1()
                             .text_size(px(15.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Properties"),
+                            .child(tr!("Properties")),
                     )
                     .child(
-                        tool("Close", IconName::Close, c)
+                        tool(tr!("Close"), IconName::Close, c)
                             .on_click(cx.listener(|this, _, w, cx| this.close_properties(w, cx))),
                     ),
             )
@@ -156,18 +154,25 @@ impl Browser {
                     .map(|(label, value)| row(label, value.clone())),
             )
             .when(!has_size, |s| {
-                let more = if info.measuring { "  Counting…" } else { "" };
+                let more = if info.measuring {
+                    tr!("  Counting…")
+                } else {
+                    ""
+                };
                 s.child(row("Size", format!("{}{more}", files::bytes(bytes))))
                     .child(row(
                         "Contains",
                         format!(
                             "{}, {}",
-                            count(files, "file", "files"),
-                            count(folders, "folder", "folders")
+                            lang::count(files, lang::Noun::File),
+                            lang::count(folders, lang::Noun::Folder)
                         ),
                     ))
                     .when(unreadable > 0, |s| {
-                        s.child(row("Not readable", count(unreadable, "item", "items")))
+                        s.child(row(
+                            "Not readable",
+                            lang::count(unreadable, lang::Noun::Item),
+                        ))
                     })
             });
         div()

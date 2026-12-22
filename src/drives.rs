@@ -85,12 +85,12 @@ fn describe(path: &Path) -> String {
     // SAFETY: root is NUL-terminated and the label capacity is given in WCHARs.
     let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
     let fallback = match kind {
-        DRIVE_FIXED => "Local disk",
-        DRIVE_REMOVABLE => "Removable drive",
-        DRIVE_REMOTE => "Network drive",
-        DRIVE_CDROM => "Optical drive",
-        DRIVE_RAMDISK => "RAM disk",
-        _ => "Drive",
+        DRIVE_FIXED => tr!("Local disk"),
+        DRIVE_REMOVABLE => tr!("Removable drive"),
+        DRIVE_REMOTE => tr!("Network drive"),
+        DRIVE_CDROM => tr!("Optical drive"),
+        DRIVE_RAMDISK => tr!("RAM disk"),
+        _ => tr!("Drive"),
     };
     // Never open a disconnected network share or spin up optical media for a label.
     if matches!(kind, DRIVE_FIXED | DRIVE_REMOVABLE) {
