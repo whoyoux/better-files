@@ -29,6 +29,7 @@ mod tree;
 use commands::NameAction;
 mod update;
 mod view;
+mod volumes;
 mod watch;
 mod widths;
 
@@ -125,6 +126,7 @@ struct Browser {
     /// Folders with translated names.
     standard: Vec<(&'static str, PathBuf)>,
     favorites: Vec<PathBuf>,
+    volumes: Vec<volumes::Volume>,
     /// Opened folders, the latest first.
     recent: Vec<PathBuf>,
     jump: Option<jump::Jump>,
@@ -249,6 +251,7 @@ impl Browser {
             converter: Default::default(),
             standard,
             favorites,
+            volumes: Vec::new(),
             recent: settings::recent(),
             jump: None,
             update: None,
@@ -265,6 +268,7 @@ impl Browser {
             }
         })
         .detach();
+        browser.load_volumes(cx);
         browser.reload(cx);
         for path in paths {
             browser.tabs.push(Page::new(path));
@@ -387,6 +391,9 @@ impl Browser {
                             }
                         }
                         this.load_branch(path.clone(), cx);
+                        if path == std::path::Path::new(volumes::FOLDER) {
+                            this.load_volumes(cx);
+                        }
                         true
                     });
                     match refreshed {
@@ -439,6 +446,7 @@ impl Browser {
                 tabs.chain(repos)
                     .chain(self.tree.folders())
                     .cloned()
+                    .chain([volumes::FOLDER.into()])
                     .collect(),
             );
         }

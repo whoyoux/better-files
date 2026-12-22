@@ -13,7 +13,7 @@ use std::{
     collections::{BTreeSet, HashMap},
     path::Path,
 };
-use view::{Colors, glyph, line};
+use view::{Colors, glyph, line, tool};
 
 /// The sidebar is not a virtual list, so a huge folder shows only its start.
 const SHOWN: usize = 200;
@@ -60,6 +60,8 @@ impl Tree {
 pub(super) enum Place {
     Folder,
     Favorite,
+    /// A disk that can be ejected.
+    Disk,
 }
 
 impl Browser {
@@ -119,6 +121,11 @@ impl Browser {
                 L::SquarePlus,
                 |this, path, w, cx| this.open_tab(path.to_owned(), w, cx),
             ));
+            let menu = menu.when(place == Place::Disk, |menu| {
+                menu.item(item(tr!("Eject"), L::Eject, |this, path, w, cx| {
+                    this.eject(path, w, cx)
+                }))
+            });
             if place == Place::Favorite {
                 menu.item(item(
                     tr!("Remove from Favorites"),
@@ -200,7 +207,20 @@ impl Browser {
                     .flex_shrink_0()
                     .text_color(c.ink),
             )
-            .child(div().min_w_0().truncate().child(label.clone()))
+            .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+            .when(place == Place::Disk, |s| {
+                let disk = path.clone();
+                s.child(
+                    tool(tr!("Eject"), L::Eject, c)
+                        .size(px(22.))
+                        .flex_shrink_0()
+                        .text_color(c.low)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            cx.stop_propagation();
+                            this.eject(&disk, w, cx);
+                        })),
+                )
+            })
             .on_click(cx.listener(move |this, _, w, cx| this.navigate(target.clone(), w, cx)));
         let row = if place == Place::Favorite {
             let onto = path.clone();

@@ -19,6 +19,8 @@ Browse local folders, search below them by name, preview images, code, text and 
 
 Click the arrow next to a sidebar location to browse its subfolders there. Drop files on any of them. To keep a folder among the favorites, drag it to **Add to Favorites** below them, or use its context menu. Drag favorites to reorder them.
 
+Connected drives, disk images and network shares appear below **Locations**, with a button to eject them.
+
 Press ⌘P and type a part of a name to go to a recent or favorite folder. Enter opens it, and ⌘Enter opens it in a new tab.
 
 Right-click an item to open it, choose an application, open it in your editor or terminal, see its properties, reveal it in Finder, copy, cut, rename or move it to the system Trash. Right-click empty space to create a folder or file, paste, or refresh. Command-click toggles items. Shift-click or Shift+Arrow selects a range.

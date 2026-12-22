@@ -13,6 +13,7 @@ icon_assets!(
         ClipboardPaste,
         CodeXml,
         Columns2,
+        Eject,
         FilePlus,
         FolderArchive,
         FolderPlus,

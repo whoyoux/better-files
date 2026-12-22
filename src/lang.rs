@@ -123,6 +123,10 @@ const TEXTS: &[(&str, &str)] = &[
     ("Pictures", "Obrazy"),
     ("Applications", "Aplikacje"),
     ("Volumes", "Woluminy"),
+    ("Eject", "Wysuń"),
+    ("Ejecting “{}”…", "Wysuwam „{}”…"),
+    ("“{}” can be unplugged", "„{}” można już odłączyć"),
+    ("Could not eject “{}”. Another app may be using it.", "Nie udało się wysunąć „{}”. Może używać go inna aplikacja."),
     ("{} more…", "Jeszcze {}…"),
     // Toolbar
     ("Back", "Wstecz"),

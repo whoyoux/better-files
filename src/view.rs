@@ -602,24 +602,28 @@ impl Browser {
         rail = rail
             .child(div().mt_4().border_t_1().border_color(c.line))
             .child(title(tr!("LOCATIONS")));
-        for (label, path, icon) in [
+        let fixed = [
             (tr!("Applications"), "/Applications", I::Frame),
-            (tr!("Volumes"), "/Volumes", I::Network),
+            (tr!("Volumes"), volumes::FOLDER, I::Network),
             ("Macintosh HD", "/", I::HardDrive),
-        ] {
-            let path = std::path::Path::new(path);
+        ]
+        .map(|(label, path, icon)| (label, path.as_ref(), icon, Place::Folder));
+        let disks = self.volumes.iter().map(|volume| {
+            let place = if volume.ejectable {
+                Place::Disk
+            } else {
+                Place::Folder
+            };
+            (
+                volume.name.as_str(),
+                volume.path.as_path(),
+                I::HardDrive,
+                place,
+            )
+        });
+        for (label, path, icon, place) in fixed.into_iter().chain(disks) {
             let label = label.to_owned();
-            rail = self.branch(
-                rail,
-                label,
-                path,
-                icon,
-                Place::Folder,
-                0,
-                &mut serial,
-                c,
-                cx,
-            );
+            rail = self.branch(rail, label, path, icon, place, 0, &mut serial, c, cx);
         }
         div()
             .relative()
