@@ -26,6 +26,20 @@ impl Drop for Sizes {
     }
 }
 
+#[cfg(test)]
+impl Sizes {
+    pub fn known(found: HashMap<PathBuf, u64>) -> Self {
+        Self {
+            found,
+            partial: HashSet::new(),
+            total: 0,
+            running: false,
+            before: (Column::Name, false),
+            cancel: Default::default(),
+        }
+    }
+}
+
 impl Browser {
     pub(super) fn measure_folders(&mut self, cx: &mut Context<Self>) {
         let hidden = self.hidden;

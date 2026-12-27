@@ -54,7 +54,10 @@ pub fn read(paths: &[PathBuf]) -> anyhow::Result<Properties> {
     }
     let meta = std::fs::symlink_metadata(first)?;
     let is_link = meta.file_type().is_symlink();
-    let kind = if is_link {
+    // Follows a link, as the list does.
+    let kind = if crate::files::is_app(first, first.is_dir()) {
+        tr!("Application").to_owned()
+    } else if is_link {
         tr!("Link").to_owned()
     } else if meta.is_dir() {
         tr!("Folder").to_owned()
@@ -171,4 +174,29 @@ pub fn measure(paths: &[PathBuf], totals: &Totals) {
 fn count_file(meta: &Metadata, totals: &Totals) {
     totals.files.fetch_add(1, Relaxed);
     totals.bytes.fetch_add(meta.len(), Relaxed);
+}
+
+#[test]
+fn apps_have_their_own_kind() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let at = |name: &str| dir.path().join(name);
+    std::fs::create_dir(at("X.app"))?;
+    std::fs::create_dir(at("plain"))?;
+    std::fs::create_dir(at("file"))?;
+    std::fs::write(at("file/x.app"), "")?;
+    std::os::unix::fs::symlink("X.app", at("Linked.app"))?;
+    std::os::unix::fs::symlink("plain", at("linked"))?;
+    for (name, kind, target) in [
+        ("X.app", tr!("Application").to_owned(), None),
+        ("Linked.app", tr!("Application").to_owned(), Some("X.app")),
+        ("plain", tr!("Folder").to_owned(), None),
+        ("linked", tr!("Link").to_owned(), Some("plain")),
+        ("file/x.app", tr!("{} file", "APP"), None),
+    ] {
+        let rows = read(&[at(name)])?.rows;
+        let value = |label| rows.iter().find(|row| row.0 == label).map(|row| &*row.1);
+        assert_eq!(value("Kind"), Some(&*kind), "{name}");
+        assert_eq!(value("Link target"), target, "{name}");
+    }
+    Ok(())
 }

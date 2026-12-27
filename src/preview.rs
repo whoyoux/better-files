@@ -16,6 +16,8 @@ const TEXT_LIMIT: usize = 1024 * 1024;
 const LINE_LIMIT: usize = 10_000;
 const MARGIN: f32 = 40.;
 const HEADER: f32 = 46.;
+/// In pixels. An app icon need not fill the panel.
+const ICON: u32 = 512;
 
 enum Loaded {
     Text { text: String, cut: bool },
@@ -110,6 +112,13 @@ fn load(
     renderer: &SvgRenderer,
 ) -> anyhow::Result<Loaded> {
     let meta = std::fs::metadata(path)?;
+    if files::is_app(path, meta.is_dir()) {
+        let side = ICON.min(room.0).min(room.1);
+        return Ok(match picture::icon(path, side) {
+            Ok(image) => Loaded::Picture(frame(image)),
+            Err(_) => Loaded::Note(tr!("No preview for this kind of file").into()),
+        });
+    }
     if meta.is_dir() {
         let count = std::fs::read_dir(path)?.count() as u64;
         let items = lang::count(count, lang::Noun::Item);

@@ -153,14 +153,18 @@ impl Browser {
                 cx.stop_propagation();
                 this.drag = None;
                 let files = files.0.get().map(FileDragPaths::entries);
-                let folders = files.into_iter().flatten().filter(|(_, folder)| *folder);
+                let folders = files
+                    .into_iter()
+                    .flatten()
+                    .filter(|(path, folder)| *folder && !files::is_app(path, true));
                 let folders: Vec<_> = folders.map(|(path, _)| path.clone()).collect();
                 this.add_favorites(folders, cx);
             }))
             .on_drop(cx.listener(|this, files: &ExternalPaths, _, cx| {
                 cx.stop_propagation();
                 this.drag = None;
-                let folders = files.paths().iter().filter(|path| path.is_dir());
+                let folders = files.paths().iter();
+                let folders = folders.filter(|path| path.is_dir() && !files::is_app(path, true));
                 this.add_favorites(folders.cloned().collect::<Vec<_>>(), cx);
             }))
     }

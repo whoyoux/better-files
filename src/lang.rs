@@ -156,6 +156,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("Size", "Rozmiar"),
     ("Link", "Dowiązanie"),
     ("Folder", "Folder"),
+    ("Application", "Aplikacja"),
     ("File", "Plik"),
     ("Searching…", "Szukam…"),
     ("No matches in this folder or below", "Brak wyników w tym folderze i podfolderach"),
@@ -166,6 +167,7 @@ const TEXTS: &[(&str, &str)] = &[
     // Menus
     ("Open", "Otwórz"),
     ("Preview", "Podgląd"),
+    ("Show Package Contents", "Pokaż zawartość pakietu"),
     ("Open in New Tab", "Otwórz w nowej karcie"),
     ("Show in Folder", "Pokaż w folderze"),
     ("Open With…", "Otwórz za pomocą…"),

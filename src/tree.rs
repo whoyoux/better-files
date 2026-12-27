@@ -43,8 +43,7 @@ impl Tree {
         }
         let branches = entries
             .iter()
-            // Mac apps are folders that open as files.
-            .filter(|e| e.directory && !e.name.ends_with(".app"))
+            .filter(|e| e.browsable())
             .map(|e| Branch {
                 name: e.name.clone(),
                 path: e.path.clone(),

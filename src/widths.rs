@@ -3,7 +3,9 @@ use super::*;
 
 /// Modified, Type, Size, sidebar.
 pub(super) type Widths = [f32; 4];
-pub(super) const DEFAULT: Widths = [166., 88., 102., 182.];
+pub(super) const DEFAULT: Widths = [166., 100., 102., 182.];
+/// The default before apps had their own kind, too narrow for its name.
+const OLD_DEFAULT: Widths = [166., 88., 102., 182.];
 pub(super) const SIDEBAR: usize = 3;
 const MIN: Widths = [70., 60., 60., 140.];
 const NAME: f32 = 160.;
@@ -12,6 +14,13 @@ pub(super) struct Resize {
     index: usize,
     from: Pixels,
     width: f32,
+}
+
+/// Any change of appearance saves the widths too, even ones the user never touched.
+pub(super) fn initial(saved: Option<Widths>) -> Widths {
+    saved
+        .filter(|widths| *widths != OLD_DEFAULT)
+        .unwrap_or(DEFAULT)
 }
 
 /// Fit saved widths into the window so the Name column never disappears.
@@ -95,4 +104,12 @@ impl Browser {
             cx.notify();
         }
     }
+}
+
+#[core::prelude::v1::test]
+fn untouched_old_widths_become_the_new_default() {
+    assert_eq!(initial(None), DEFAULT);
+    assert_eq!(initial(Some(OLD_DEFAULT)), DEFAULT);
+    let chosen = [166., 88., 140., 182.];
+    assert_eq!(initial(Some(chosen)), chosen);
 }

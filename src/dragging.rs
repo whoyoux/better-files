@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::assets::IconName as L;
 use gpui_kit::{
     component::{Icon, IconName},
     prelude::FluentBuilder,
@@ -54,7 +55,9 @@ impl Browser {
                 let files = e.drag(cx).0.get();
                 let folders = files.is_some_and(|files| {
                     let mut entries = files.entries().iter();
-                    entries.any(|(path, folder)| *folder && !self.favorites.contains(path))
+                    entries.any(|(path, folder)| {
+                        *folder && !files::is_app(path, true) && !self.favorites.contains(path)
+                    })
                 });
                 self.drag = Some(Drag {
                     paths: files
@@ -160,6 +163,7 @@ pub(super) struct DragPreview {
     pub(super) browser: WeakEntity<Browser>,
     pub(super) label: String,
     pub(super) directory: bool,
+    pub(super) app: bool,
     pub(super) count: usize,
     /// Pointer position within the dragged element, where GPUI anchors this view.
     pub(super) grab: Point<Pixels>,
@@ -227,13 +231,15 @@ impl Render for DragPreview {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(self.count.to_string())
                             .into_any_element()
-                    } else if self.directory {
+                    } else if self.directory && !self.app {
                         folder(1.).into_any_element()
                     } else {
-                        Icon::new(IconName::FileText)
-                            .size(px(17.))
-                            .text_color(c.ink)
-                            .into_any_element()
+                        let icon = if self.app {
+                            Icon::new(L::AppWindow)
+                        } else {
+                            Icon::new(IconName::FileText)
+                        };
+                        icon.size(px(17.)).text_color(c.ink).into_any_element()
                     })
                     .child(
                         div()

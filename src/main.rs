@@ -243,7 +243,7 @@ impl Browser {
             preview: None,
             thumbs: Default::default(),
             tree: Default::default(),
-            widths: saved.widths.unwrap_or(widths::DEFAULT),
+            widths: widths::initial(saved.widths),
             fitted: widths::DEFAULT,
             name_width: 0.,
             resize: None,
@@ -736,7 +736,7 @@ impl Browser {
         let Some(row) = t.cursor() else { return };
         let entry = t.row(row);
         let path = entry.path.clone();
-        if entry.directory {
+        if entry.browsable() {
             self.navigate(path, window, cx);
         } else {
             let serial = t.generation;

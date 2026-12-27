@@ -15,7 +15,12 @@ const WAITING: usize = 200;
 const BYTES: usize = 64 * 1024 * 1024;
 
 /// Tells a changed file from the one already drawn.
-type Version = (Option<SystemTime>, Option<u64>);
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Version {
+    modified: Option<SystemTime>,
+    size: Option<u64>,
+    bundle: Option<(SystemTime, u64)>,
+}
 
 struct Thumb {
     version: Version,
@@ -53,13 +58,19 @@ impl Thumbs {
 
     /// The picture if it is ready, otherwise a request for it.
     pub(super) fn get(&mut self, entry: &Entry) -> Option<Arc<RenderImage>> {
-        if entry.directory || entry.link || !KINDS.contains(&entry.kind.as_str()) {
+        let file = !entry.directory && !entry.link && KINDS.contains(&entry.kind.as_str());
+        if !file && !entry.app {
             return None;
         }
         self.clock += 1;
-        let version = (entry.modified, entry.size);
+        // The size of an app appears once folder sizes are known. Its icon stays the same.
+        let version = Version {
+            modified: entry.modified,
+            size: entry.size.filter(|_| !entry.app),
+            bundle: entry.bundle,
+        };
         let thumb = self.known.entry(entry.path.clone()).or_insert(Thumb {
-            version: (None, None),
+            version: Version::default(),
             image: None,
             used: 0,
         });
@@ -118,6 +129,10 @@ fn draw(path: &Path, side: u32, renderer: &SvgRenderer) -> Option<Arc<RenderImag
     if !picture::is_local(path) {
         return None;
     }
+    // Files named like apps never get here.
+    if files::is_app(path, true) {
+        return picture::icon(path, side).ok().map(preview::frame);
+    }
     let is_svg = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
@@ -170,4 +185,53 @@ impl Browser {
             .detach();
         }
     }
+}
+
+#[core::prelude::v1::test]
+fn app_icon_outlives_its_size() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let entry = |name: &str| {
+        let path = dir.path().join(name);
+        let meta = path.symlink_metadata().ok();
+        Entry::new(path, meta, false)
+    };
+    std::fs::create_dir(dir.path().join("X.app"))?;
+    std::fs::create_dir(dir.path().join("plain"))?;
+    std::fs::write(dir.path().join("a.png"), "")?;
+    let mut thumbs = Thumbs::default();
+    for (name, requests) in [("X.app", 1), ("plain", 0), ("a.png", 2)] {
+        let mut entry = entry(name);
+        thumbs.get(&entry);
+        entry.size = Some(123);
+        thumbs.get(&entry);
+        assert_eq!(thumbs.wanted.len(), requests, "{name}");
+        thumbs.wanted.clear();
+    }
+    Ok(())
+}
+
+#[core::prelude::v1::test]
+fn app_icon_follows_a_replaced_app() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let at = |name: &str| dir.path().join(name);
+    std::fs::create_dir(at("X.app"))?;
+    std::fs::create_dir(at("new"))?;
+    std::os::unix::fs::symlink("X.app", at("Linked.app"))?;
+    let mut thumbs = Thumbs::default();
+    let mut requests = || {
+        for name in ["X.app", "Linked.app"] {
+            let meta = at(name).symlink_metadata().ok();
+            thumbs.get(&Entry::new(at(name), meta, false));
+        }
+        thumbs.wanted.len()
+    };
+    assert_eq!(requests(), 2);
+    assert_eq!(requests(), 2);
+    // The new app may carry the same date as the old one.
+    let date = at("X.app").metadata()?.modified()?;
+    std::fs::File::open(at("new"))?.set_modified(date)?;
+    std::fs::rename(at("X.app"), at("old"))?;
+    std::fs::rename(at("new"), at("X.app"))?;
+    assert_eq!(requests(), 4);
+    Ok(())
 }

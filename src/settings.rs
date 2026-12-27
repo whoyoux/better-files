@@ -10,6 +10,7 @@ actions!(
     [
         OpenWith,
         OpenItem,
+        ShowContents,
         OpenTab,
         Reveal,
         OpenTerminal,

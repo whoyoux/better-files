@@ -83,6 +83,25 @@ impl Browser {
             .map(|e| (e.path.clone(), e.directory))
             .collect()
     }
+    /// The first selected item, unless it is an app, which does not act as a folder.
+    pub(super) fn selected_place(&self) -> Option<PathBuf> {
+        let tab = self.tab();
+        let first = tab.selected.first()?;
+        let app = tab.rows().iter().any(|e| e.app && e.path == *first);
+        (!app).then(|| first.clone())
+    }
+    /// Goes inside the selected app, when nothing else is selected.
+    pub(super) fn show_contents(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.tab();
+        if tab.selected.len() == 1
+            && let Some(app) = tab
+                .rows()
+                .iter()
+                .find(|e| e.app && tab.selected.contains(&e.path))
+        {
+            self.navigate(app.path.clone(), w, cx);
+        }
+    }
     pub(super) fn copy_items(&mut self, cut: bool, cx: &mut Context<Self>) {
         let files = self.selected_files();
         if files.is_empty() {

@@ -165,7 +165,7 @@ impl Browser {
             .size(px(side))
             .flex_shrink_0()
             .justify_center()
-            .child(if entry.directory {
+            .child(if entry.browsable() {
                 folder(if big { side / 28. } else { 1. }).into_any_element()
             } else if let Some(image) = thumb {
                 let pixels = image.size(0);
@@ -176,8 +176,10 @@ impl Browser {
                     .w(px(width * scale))
                     .h(px(height * scale))
                     .rounded(px(2.))
-                    // White pictures need an edge. Drawings have their own shape.
-                    .when(entry.kind != "SVG", |s| s.border_1().border_color(c.line))
+                    // White pictures need an edge. Drawings and icons have their own shape.
+                    .when(entry.kind != "SVG" && !entry.app, |s| {
+                        s.border_1().border_color(c.line)
+                    })
                     .into_any_element()
             } else {
                 let color = match entry.kind.as_str() {
@@ -187,8 +189,12 @@ impl Browser {
                     "JSON" | "YML" => 0x25a879,
                     _ => 0x8394ae,
                 };
-                Icon::new(I::FileText)
-                    .size(px(if big { side * 0.55 } else { 17. }))
+                let icon = if entry.app {
+                    Icon::new(L::AppWindow)
+                } else {
+                    Icon::new(I::FileText)
+                };
+                icon.size(px(if big { side * 0.55 } else { 17. }))
                     .text_color(rgb(color))
                     .into_any_element()
             })
@@ -219,7 +225,7 @@ impl Browser {
     ) -> Stateful<Div> {
         let entry = self.tabs[at].tab.row(i);
         let weak = cx.weak_entity();
-        let directory = entry.directory;
+        let (directory, app) = (entry.directory, entry.app);
         let origin = entry.path.clone();
         let label = entry.name.clone();
         element
@@ -242,6 +248,7 @@ impl Browser {
                         browser: weak.clone(),
                         label: label.clone(),
                         directory,
+                        app,
                         count,
                         grab,
                     })
@@ -269,12 +276,13 @@ impl Browser {
         let single = !selected || tab.selected.len() == 1;
         let focus = self.focus.clone();
         let directory = entry.directory;
+        let (folder, app) = (entry.browsable(), entry.app);
         let favorite = self.favorites.contains(&path);
         let archive = single && !directory && entry.kind == "ZIP";
         let searching = tab.search.is_some();
         let browser = cx.weak_entity();
         element
-            .when(directory, |row| self.drop_target(row, path.clone(), c, cx))
+            .when(folder, |row| self.drop_target(row, path.clone(), c, cx))
             .when(
                 self.cut
                     .as_ref()
@@ -316,14 +324,21 @@ impl Browser {
                 menu.when(single, |menu| {
                     menu.menu_with_icon(tr!("Open"), glyph(L::FolderOpen, c), Box::new(OpenItem))
                         .menu_with_icon(tr!("Preview"), glyph(L::Eye, c), Box::new(PreviewItem))
-                        .when(directory, |m| {
+                        .when(app, |m| {
+                            m.menu_with_icon(
+                                tr!("Show Package Contents"),
+                                glyph(L::PackageOpen, c),
+                                Box::new(ShowContents),
+                            )
+                        })
+                        .when(folder, |m| {
                             m.menu_with_icon(
                                 tr!("Open in New Tab"),
                                 glyph(L::SquarePlus, c),
                                 Box::new(OpenTab),
                             )
                         })
-                        .when(directory && !favorite, |m| {
+                        .when(folder && !favorite, |m| {
                             m.menu_with_icon(
                                 tr!("Add to Favorites"),
                                 glyph(L::Star, c),
@@ -362,7 +377,7 @@ impl Browser {
                 })
                 .menu_with_icon(tr!("Cut"), glyph(L::Scissors, c), Box::new(CutItems))
                 .menu_with_icon(tr!("Copy"), glyph(L::Copy, c), Box::new(CopyItems))
-                .when(directory && single, |m| {
+                .when(folder && single, |m| {
                     m.menu_with_icon(
                         tr!("Paste into Folder"),
                         glyph(L::ClipboardPaste, c),
@@ -1214,14 +1229,15 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &MeasureFolders, _, cx| this.measure_folders(cx)))
             .on_action(cx.listener(|this, _: &ShowProperties, _, cx| this.show_properties(cx)))
             .on_action(cx.listener(|this, _: &OpenItem, w, cx| this.open(w, cx)))
+            .on_action(cx.listener(|this, _: &ShowContents, w, cx| this.show_contents(w, cx)))
             .on_action(cx.listener(|this, _: &ShowInFolder, w, cx| this.show_in_folder(w, cx)))
             .on_action(cx.listener(|this, _: &OpenTab, w, cx| {
-                if let Some(path) = this.tab().selected.first() {
-                    this.open_tab(path.clone(), w, cx);
+                if let Some(path) = this.selected_place() {
+                    this.open_tab(path, w, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &AddFavorite, _, cx| {
-                let folder = this.tab().selected.first().cloned();
+                let folder = this.selected_place();
                 this.add_favorites(folder, cx);
             }))
             .on_action(cx.listener(|this, _: &Reveal, _, cx| {
@@ -1230,8 +1246,8 @@ impl Render for Browser {
                 }
             }))
             .on_action(cx.listener(|this, _: &PasteInto, w, cx| {
-                if let Some(path) = this.tab().selected.first() {
-                    this.paste(path.clone(), w, cx);
+                if let Some(path) = this.selected_place() {
+                    this.paste(path, w, cx);
                 }
             }))
             .on_action(

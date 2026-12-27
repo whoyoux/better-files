@@ -1,6 +1,7 @@
 use crate::search::Progress;
 use std::{
     fs, io,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::{Arc, atomic::Ordering},
     time::SystemTime,
@@ -25,8 +26,12 @@ pub struct Entry {
     pub size: Option<u64>,
     pub modified: Option<SystemTime>,
     pub directory: bool,
+    /// A Mac app: a folder, or a link to one, that opens like a file.
+    pub app: bool,
     pub hidden: bool,
     pub link: bool,
+    /// When the app itself or the one behind a link changed, and which folder it is.
+    pub bundle: Option<(SystemTime, u64)>,
     /// Where a search in file contents found the text.
     pub hit: Option<Hit>,
     key: String,
@@ -51,6 +56,14 @@ pub enum Scope {
     Contents,
 }
 
+/// Whether the path stands for a Mac app. A link to a folder counts as a folder.
+pub fn is_app(path: &Path, directory: bool) -> bool {
+    directory
+        && path
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("app"))
+}
+
 impl Entry {
     pub fn is_hidden(item: &fs::DirEntry) -> bool {
         item.file_name().as_encoded_bytes().starts_with(b".")
@@ -68,12 +81,16 @@ impl Entry {
             .to_string_lossy()
             .into_owned();
         let link = meta.as_ref().is_some_and(|m| m.is_symlink());
-        let directory = if link {
-            path.is_dir()
-        } else {
-            meta.as_ref().is_some_and(|m| m.is_dir())
-        };
-        let kind = if link {
+        let behind = link.then(|| path.metadata().ok()).flatten();
+        let real = behind.as_ref().or(meta.as_ref());
+        let directory = real.is_some_and(|m| m.is_dir());
+        let app = is_app(&path, directory);
+        let bundle = real
+            .filter(|_| app)
+            .and_then(|m| Some((m.modified().ok()?, m.ino())));
+        let kind = if app {
+            "Application".into()
+        } else if link {
             "Link".into()
         } else if directory {
             "Folder".into()
@@ -88,12 +105,19 @@ impl Entry {
             key: name.to_lowercase(),
             name,
             directory,
+            app,
             hidden,
             link,
+            bundle,
             size: meta.as_ref().filter(|m| m.is_file()).map(|m| m.len()),
             modified: meta.and_then(|m| m.modified().ok()),
             hit: None,
         }
+    }
+
+    /// A folder shown and sorted as one, which apps are not.
+    pub fn browsable(&self) -> bool {
+        self.directory && !self.app
     }
 
     /// The query must be lowercase.
@@ -170,8 +194,8 @@ fn natural(a: &str, b: &str) -> std::cmp::Ordering {
 
 pub fn sort_entries(entries: &mut [Entry]) {
     entries.sort_unstable_by(|a, b| {
-        b.directory
-            .cmp(&a.directory)
+        b.browsable()
+            .cmp(&a.browsable())
             .then_with(|| natural(&a.key, &b.key))
             .then_with(|| a.path.cmp(&b.path))
     });
@@ -258,8 +282,8 @@ impl Tab {
             let mixed = self.column == Column::Size && self.sizes.is_some();
             self.visible.sort_unstable_by(|&i, &j| {
                 let (a, b) = (&rows[i], &rows[j]);
-                (b.directory && !mixed)
-                    .cmp(&(a.directory && !mixed))
+                (b.browsable() && !mixed)
+                    .cmp(&(a.browsable() && !mixed))
                     .then_with(|| {
                         let order = match self.column {
                             Column::Name => i.cmp(&j),
@@ -412,4 +436,68 @@ fn numbers_in_names_sort_by_value() {
     for pair in sorted.windows(2) {
         assert!(natural(pair[0], pair[1]).is_lt(), "{pair:?}");
     }
+}
+
+#[test]
+fn apps_and_links_to_them_are_told_apart_from_folders() -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let at = |name: &str| dir.path().join(name);
+    // Case-insensitive disks cannot hold X.app and X.APP side by side.
+    for folder in ["X.app", "Y.APP", "plain"] {
+        fs::create_dir(at(folder))?;
+    }
+    fs::write(at("file.app"), "")?;
+    symlink(at("X.app"), at("Linked.app"))?;
+    symlink(at("plain"), at("shortcut"))?;
+    for (name, app, directory, link, kind) in [
+        ("X.app", true, true, false, "Application"),
+        ("Y.APP", true, true, false, "Application"),
+        ("Linked.app", true, true, true, "Application"),
+        ("file.app", false, false, false, "APP"),
+        ("plain", false, true, false, "Folder"),
+        ("shortcut", false, true, true, "Link"),
+    ] {
+        let meta = fs::symlink_metadata(at(name))?;
+        let entry = Entry::new(at(name), Some(meta), false);
+        assert_eq!(entry.name, name);
+        assert_eq!(
+            (entry.app, entry.directory, entry.link, entry.kind.as_str()),
+            (app, directory, link, kind),
+            "{name}"
+        );
+        assert_eq!(entry.browsable(), directory && !app, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn apps_sort_among_files_and_keep_their_calculated_size() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::create_dir(dir.path().join("b.app"))?;
+    fs::create_dir(dir.path().join("z"))?;
+    fs::write(dir.path().join("a.txt"), "1")?;
+    fs::write(dir.path().join("c.txt"), "333")?;
+    let mut tab = Tab::new(dir.path().into());
+    tab.entries = scan(&tab.path, |_| {}, || false)?;
+    let shown = |tab: &mut Tab| {
+        tab.rebuild(false);
+        (0..tab.visible.len())
+            .map(|row| tab.row(row).name.clone())
+            .collect::<Vec<_>>()
+    };
+    let names = tab.entries.iter().map(|e| e.name.as_str());
+    assert_eq!(names.collect::<Vec<_>>(), ["z", "a.txt", "b.app", "c.txt"]);
+    assert_eq!(shown(&mut tab), ["z", "a.txt", "b.app", "c.txt"]);
+    tab.descending = true;
+    assert_eq!(shown(&mut tab), ["z", "c.txt", "b.app", "a.txt"]);
+    tab.column = Column::Kind;
+    tab.descending = false;
+    assert_eq!(shown(&mut tab), ["z", "b.app", "a.txt", "c.txt"]);
+    let app = dir.path().join("b.app");
+    tab.sizes = Some(crate::sizes::Sizes::known([(app, 2)].into()));
+    tab.column = Column::Size;
+    assert_eq!(shown(&mut tab), ["z", "a.txt", "b.app", "c.txt"]);
+    assert_eq!(tab.row(2).size, Some(2));
+    Ok(())
 }

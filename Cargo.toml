@@ -25,7 +25,7 @@ libc = "0.2"
 notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSPasteboard"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFCGTypes", "CFDictionary", "CFNumber", "CFString", "CFURL", "std"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFCGTypes", "CFData", "CFDictionary", "CFError", "CFNumber", "CFPropertyList", "CFSet", "CFString", "CFURL", "std"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGBitmapContext", "CGColorSpace", "CGContext", "CGImage", "CGPDFDocument", "CGPDFPage", "CGPDFContext", "std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSError", "NSFileManager", "NSString", "NSURL", "NSValue", "block2", "std"] }
 objc2-image-io = { version = "0.3", default-features = false, features = ["CGImageSource", "objc2-core-graphics", "std"] }
