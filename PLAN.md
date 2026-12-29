@@ -63,7 +63,7 @@ One Cargo workspace, one desktop process and packaging scripts. Start with modul
 | `crates/platform` | macOS adapters for native file operations, clipboard formats, file identity, icons, app launching, volumes and system appearance |
 | `crates/update` | Release discovery, verification, staging, Velopack adapter, restart and recovery |
 | `scripts/`, `.github/workflows/` | Reproducible local packaging commands, signing, release assembly and CI |
-| `assets/`, `docs/` | Original icons, decisions, performance results, release runbook and third-party notices |
+| `assets/`, `docs/` | Original icons (the app icon is made with [Better IconKit](https://github.com/whoyoux/better-iconkit)), decisions, performance results, release runbook and third-party notices |
 
 The app wires concrete services into commands. UI emits intents and renders state. Core defines the values used by filesystem workers and platform adapters. The updater has no access to the file operation queue beyond a readiness signal. Keep user settings in a small versioned file with atomic replacement and a last-known-good copy. Avoid a database for initial browsing.
 
@@ -152,7 +152,7 @@ On PRs run formatting, compilation, linting and a small set of behavior tests. A
 | 3 · Safe editing | Create, rename, clipboard, transfers, Trash, conflict handling and progress | Disposable operation scenarios pass, including cancellation |
 | 4 · Developer workflow | Terminal, editor, copy paths, session restore, watcher refresh, launch from shell, preferences, accessibility pass | A developer can use the app for a full project session with mouse or keyboard |
 | 5 · Release candidate | End-to-end install, signing, update, rollback, performance and release notes | Tag publishes only after artifact and recovery checks pass |
-| 6 · After feedback | Subfolder search shipped in 1.2.0. Preview, thumbnails, grid, undo of deletion, Git status, ZIP, search in files, two panes and Polish shipped in 1.3.0. Converting photos and videos shipped in 1.4.0. Chosen favorites, going to recent folders, reopening tabs, ejecting disks, renaming several items and folder sizes shipped in 1.5.0. Apps shown and launched as apps shipped in 1.6.0. Linux evaluation later | Prioritize measured demand without slowing default browsing |
+| 6 · After feedback | Subfolder search shipped in 1.2.0. Preview, thumbnails, grid, undo of deletion, Git status, ZIP, search in files, two panes and Polish shipped in 1.3.0. Converting photos and videos shipped in 1.4.0. Chosen favorites, going to recent folders, reopening tabs, ejecting disks, renaming several items and folder sizes shipped in 1.5.0. Apps shown and launched as apps shipped in 1.6.0. The new app icon shipped in 1.6.1. Linux evaluation later | Prioritize measured demand without slowing default browsing |
 
 Keep a single details view in v1. Keep density, default keyboard mappings and visibility of hidden items configurable so they do not block the first prototype.
 
