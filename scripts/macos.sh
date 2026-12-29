@@ -11,14 +11,13 @@ if [[ ${1:-} == --release ]]; then
 fi
 if [[ ${2:-} != --prebuilt ]]; then
     cargo build --locked --release
-    bash scripts/icon.sh
 fi
 stage=$(mktemp -d "$PWD/target/mac.XXXXXX")
 mkdir "$stage/bin"
 cp target/release/better-files target/ffmpeg/ffmpeg "$stage/bin/"
 "$vpk" --skip-updates pack --packId dev.whxx.betterfiles --packTitle 'Better Files' --packAuthors whoyoux \
     --packVersion "$version" --packDir "$stage/bin" --mainExe better-files --bundleId dev.whxx.betterfiles \
-    --channel osx-arm64 --delta None --icon target/BetterFiles.icns --outputDir "$stage/out" \
+    --channel osx-arm64 --delta None --icon assets/AppIcon.icns --outputDir "$stage/out" \
     --signAppIdentity "${SIGN_IDENTITY:-Developer ID Application}" --signEntitlements scripts/BetterFiles.entitlements "${args[@]}"
 ditto -x -k "$stage/out/dev.whxx.betterfiles-osx-arm64-Portable.zip" "$stage/check"
 app="$stage/check/Better Files.app"
